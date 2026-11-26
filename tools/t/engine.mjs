@@ -272,4 +272,37 @@ export default async function (t) {
     t.ok(hi / lo < 1.03, `damage per second is the same whatever the tempo (spread ${(100 * (hi / lo - 1)).toFixed(1)}%)`);
     t.ok(new Set(Object.values(dps).map(x => x.bpm)).size === 4, 'and the four wheels run at four different tempos');
   }
+
+  t.section('review regressions (tempo and accents): running effects, the pluck, a wheel changed mid-loop, one beat, keys, a DROP');
+  { const mk = (id, T) => { const r = new Run({ char: 'cantor', volume: 0, metaLevels: {}, unlocked: [], skin: 0 }); r.wheel[0] = { id, lvl: 3 }; r.wheel[1] = r.wheel[2] = null; r.wheelChanged(); r.tTarget = r.gTempo = T; r.shoot = () => {}; return r; };
+    // an effect that keeps running hits on its own clock: its damage per hit must not depend on the tempo
+    for (const [id, key] of [['blades', 'orbs'], ['hound', 'pets'], ['f_tesla', 'storm'], ['f_jugger', 'jugger'], ['wake', 'wake']]) {
+      const v = [0.86, 1.15].map(T => { const r = mk(id, T); r.step = 0; r.fireStep(); const x = r[key]; return Array.isArray(x) ? x[x.length - 1].dmg : x.dmg; });
+      t.near(v[0] / v[1], 1, 1e-9, `${id}: the running effect hits as hard at 123 BPM as at 164 BPM`);
+    }
+    const bolt = [0.86, 1.15].map(T => { const r = mk('bolt', T); let d = 0; r.cast = (cid, lv, c) => { d = c.dmg; }; r.step = 0; r.fireStep(); return d; });
+    t.near(bolt[0] / bolt[1], 1.15 / 0.86, 1e-9, 'an instant spell is compensated: per cast it hits 1.15/0.86 harder at the slow tempo');
+    const pl = [0.86, 1.15].map(T => { const r = mk('bolt', T); let d = 0; r.nearest = () => ({ x: 1, z: 1 }); r.shoot = (tg, b) => { d = b.dmg; }; r.step = 1; r.fireStep(); return d; });
+    t.near(pl[0] / pl[1], 1.15 / 0.86, 1e-9, 'the empty-slot pluck is compensated too');
+    // a Grace Note added mid-loop: what the slot is charged is what the wheel strip shows
+    const r = new Run({ char: 'cantor', volume: 0, metaLevels: {}, unlocked: [], skin: 0 }); r.passives.slot = 2; r.recalc();
+    ['bolt', 'nova', 'chain', 'fireball', 'lance'].forEach((id, i) => { r.wheel[i] = { id, lvl: 1 }; }); r.wheelChanged(); r.step = 0;
+    for (let k = 0; k < 3; k++) r.fireStep();
+    r.wheel[0] = { id: 'grace', lvl: 1 }; r.wheelChanged(); r.gTempo = r.tTarget; const ui = r.slotAccents(), lv = accentLevels(r.beats, 4), m = accentMul(r.beats, 4);
+    let got = []; r.cast = (cid, l, c) => { got.push(c.dmg); }; r.fireStep(); r.fireStep();
+    const want = [3, 4].map(i => m[lv.indexOf(ui[i]) >= 0 ? (() => { let b = 0; for (let j = 0; j < i; j++) if (ui[j] >= 0) b++; return b; })() : 0] * r.tComp());
+    t.ok(got.length === 2 && got.every((x, i) => Math.abs(x - want[i]) < 1e-9), `after a Grace Note lands mid-loop, slots 3 and 4 are charged the accent the strip shows (${got.map(x => x.toFixed(4))} vs ${want.map(x => x.toFixed(4))})`);
+    // one beat: no accent shown, none applied
+    const one = new Run({ char: 'cantor', volume: 0, metaLevels: {}, unlocked: [], skin: 0 }); one.wheel[0] = { id: 'bolt', lvl: 1 }; one.wheel[1] = { id: 'grace', lvl: 1 }; one.wheel[2] = { id: 'grace', lvl: 1 }; one.wheelChanged();
+    t.eq(one.slotAccents().join(','), '0,-1,-1', 'a one-beat wheel shows no accent'); t.eq(one.acc.join(), '1', 'and applies none');
+  }
+  { const s = new Song(1, [['jazz', 1]], { avoid: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }); t.ok(s.keyPc >= 0 && s.keyPc < 12 && Number.isFinite(s.tonic) && !!s.frame(0, 4, 4), 'an avoid list that excludes every key still gives a key'); }
+  { const s = new Song(3, [['jazz', 1]]), real = s.band('jazz'), draft = { ...GENRES.jazz, band: { lead: [['square', 'square']], bass: ['acid'], comp: ['pwm'], color: ['glock'] } };
+    t.ok(s.band(draft).bass === 'acid' && s.band('jazz') === real, 'a draft pack with a real id gets its own band, and the real band is untouched'); }
+  if (DROP_HOLD) { // in a DROP the answer is as hard as the band's beat: the off-beat half is weak, and it swings with the band
+    const ctx = new FakeAudioContext(), au = new Audio({ music: true, sfx: true, rand: seeded(3) }); au.init(ctx); ctx.markPersistent(); au.setMix({ fire: 5 }, { first: 'fire' }); au.newSong(9);
+    const vel = [], note = au.syn.note.bind(au.syn); au.syn.note = (rt, ev, at, bd, g, inst) => { if (inst === 'brass') vel.push(ev.v); return note(rt, ev, at, bd, g, inst); };
+    let now = 1; for (let i = 0; i < 8; i++) { ctx.currentTime = now; au.step({ beat: i % 4, beats: 4, unit: 4, dur: 0.21, drop: true, def: { id: 'fireball', ...RUNES.fireball }, slot: i % 4, lvl: 3 }); now += 0.21; }
+    t.ok(vel[0] > vel[4] && vel[4] > vel[2] && [1, 3, 5, 7].every(i => vel[i] === vel[2]), `DROP: band downbeat ${vel[0].toFixed(2)} > beat 3 ${vel[4].toFixed(2)} > beat 2 = every off-beat ${vel[2].toFixed(2)}`);
+  }
 }

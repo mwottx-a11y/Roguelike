@@ -108,7 +108,9 @@ a fused rune counts for the classes of both parents.
 latin 149, celtic 154, chip rock 160, metal 164); the wheel runs at the seated classes' tempos weighted
 by share squared, so the strongest class leads and a strong second pulls it its way, and it glides
 there beat by beat. Spells hit lighter on a fast wheel and heavier on a slow one in the same proportion,
-so damage per second does not depend on the genre: it is a feel, not a power.
+so damage per second does not depend on the genre: it is a feel, not a power. Effects that keep running
+(orbiting blades, pets, a storm, a wake) hit on their own clock and keep their full damage, since a faster
+wheel only refreshes them more often. Heals and crowd control do come round more often on a fast wheel.
 
 **Accents.** The meter has strong and weak beats: the downbeat (a gold bar under the wheel), the other
 group heads (a short bar) and the rest. A spell on the downbeat hits about 12% harder, on a weak beat

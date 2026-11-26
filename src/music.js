@@ -132,7 +132,7 @@ export class Song {
     this.genreId = mix && mix.length && GENRES[mix[0][0]] ? mix[0][0] : 'baroque';
     this.mode = pickR(R, GENRES[this.genreId].modes);
     const kr = R(), no = new Set([opts.prevKey, ...(opts.avoid || [])].filter(k => k != null).map(k => ((k % 12) + 12) % 12));
-    const keys = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].filter(k => !no.has(k));
+    let keys = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].filter(k => !no.has(k)); if (!keys.length) keys = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     this.keyPc = keys[Math.floor(kr * keys.length)];
     this.tonic = 48 + ((this.keyPc + 6) % 12) - 6; if (this.tonic < 45) this.tonic += 12;      // tonic near C3: 45..56
     // ----- harmony: one chord per bar, 16 bars, AABA with a first and a second ending
@@ -165,7 +165,9 @@ export class Song {
   // pools, and one of its feels. Seeded by song and genre, so a genre sounds the same all stage and different
   // the next. Takes a genre id or a pack object (a draft pack falls back to its inst and first feel).
   band(g) {
-    const pack = typeof g === 'string' ? GENRES[g] : g, id = pack.id; let b = this._band[id];
+    const pack = typeof g === 'string' ? GENRES[g] : g, id = pack.id, mine = GENRES[id] === pack;
+    if (!mine && !this._draft) this._draft = new WeakMap();             // a draft pack (tools) is cached by object, never under a real id
+    let b = mine ? this._band[id] : this._draft.get(pack);
     if (b) return b;
     const P = pack.band || {}, R = rng(hashStr(this.seed + ':band:' + id)), I = pack.inst;
     const pick = (arr, def) => (arr && arr.length ? arr[Math.floor(R() * arr.length)] : def);
@@ -173,7 +175,8 @@ export class Song {
     let color = pick(P.color, I.color);
     for (let k = 0; k < 4 && (color === lead[0] || color === comp); k++) color = pick(P.color, I.color);   // three different voices where the pool allows
     const feel = pick(pack.feel, { s8: 0.5, s16: 0.5 });
-    b = this._band[id] = deep({ lead: lead.slice(), bass, comp, color, feel: { s8: feel.s8 || 0.5, s16: feel.s16 || 0.5 } });
+    b = deep({ lead: lead.slice(), bass, comp, color, feel: { s8: feel.s8 || 0.5, s16: feel.s16 || 0.5 } });
+    if (mine) this._band[id] = b; else this._draft.set(pack, b);
     return b;
   }
   get activeMode() { return this.variant === 'boss' ? BOSS_MODE[this.mode] : this.mode; }

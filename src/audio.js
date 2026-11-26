@@ -41,7 +41,7 @@ function bandGain(song, g, part, ii) {
   if (k === undefined || P === R || !LOUD[P] || !LOUD[R]) return { bi: P, bk: 1 };
   let dB = LOUD[R][k] - LOUD[P][k];
   if (part === 'color') { const w = heldness(song, g); dB = (1 - w) * dB + w * (LOUD[R][3] - LOUD[P][3]); }
-  return { bi: P, bk: clamp(Math.pow(10, dB / 20), 0.3, 3) };
+  return { bi: P, bk: clamp(Math.pow(10, dB / 20), 0.25, 4.5) };
 }
 // The band's feel (Song.band): s16 swings the sixteenths inside each eighth, then s8 swings the eighths. In /8 the
 // beat is an eighth, so s8 swings its half (a sixteenth) and s16 has nothing to act on.
@@ -157,10 +157,15 @@ export class Audio {
     if (!hold && m.drop) { this.syn.drum(this.bMain, 'rock', 'hat', t + m.dur * 0.5, 0.6); if (sc.frame.accents.includes(beat)) this.syn.drum(this.dry, 'rock', 'clap', t, 0.7); }
     // the rune that just fired answers on a chord tone under the tune, in its own voice, as hard as its beat
     const d = m.def;
-    if (d && !this.solo) this.answer(d, m, sc.frame, beat, half, t, bd);
+    if (d && !this.solo) {
+      // the answer is as hard as the beat it lands on: in a DROP that is the band's beat (half a beat per step), and
+      // the second half of a beat is an off-beat, played weak and swung with the band
+      const lv = m.beats < 2 ? -1 : half === 1 ? 0 : accentLevels(m.beats, m.unit)[half === 0 ? beat : m.beat] || 0;
+      this.answer(d, m, sc.frame, beat, half, half === 1 && sc.warp ? t + (warp(0.5, sc.feel, sc.unit) - 0.5) * bd : t, bd, lv < 0 ? 1 : ACCENT_V[lv]);
+    }
   }
-  answer(d, m, f, beat, half, t, bd) {
-    const syn = this.syn, acc = ACCENT_V[accentLevels(m.beats, m.unit)[m.beat] || 0], g = PART_GAIN.rune;
+  answer(d, m, f, beat, half, t, bd, acc) {
+    const syn = this.syn, g = PART_GAIN.rune;
     if (d.type === 'mod') {
       const hits = MOD_HIT[d.id] || ['rim'];
       syn.drum(this.dry, 'hand', hits[0], t, 0.7 * acc);
@@ -245,7 +250,7 @@ export class Audio {
     if (sc.drop && half >= 0) {                                             // the drop: four on the floor, open hats between
       const head = sc.unit === 4 || sc.frame.accents.includes(beat);         // in /8 the floor is the group heads, not every eighth
       if (half === 0 && head && !kick) { syn.drum(this.dry, kit, 'kick', t, 0.9); kick = true; }
-      if (sc.unit === 4 ? half === 1 : half === 0 && !head) syn.drum(this.bMain, kit, 'ohat', t, 0.5 * PART_GAIN.tops);
+      if (sc.unit === 4 ? half === 1 : half === 0 && !head) syn.drum(this.bMain, kit, 'ohat', half === 1 && sc.warp ? t + (warp(0.5, F, unit) - 0.5) * bd : t, 0.5 * PART_GAIN.tops);   // the off-beat hat swings with the band
     }
     if (kick && sc.pump > 0 && first) { this.pump.gain.setTargetAtTime(1 - sc.pump, t, 0.004); this.pump.gain.setTargetAtTime(1, t + 0.03, clamp(0.18 * bd, 0.03, 0.12)); }
     if (first && sc.roll && beat > 0) {                                     // build bar: the incoming drummer rolls in
@@ -269,13 +274,13 @@ export class Audio {
     const t = this.ctx.currentTime;
     this.mlp.frequency.setTargetAtTime(on ? 650 : 18000, t, on ? 0.08 : 0.3);
     this.music.gain.setTargetAtTime(on ? 0.32 : 0.45, t, 0.08);
-    if (on) { const bd = clamp(this.holdBd, 0.2, 0.6), n = Math.max(1, Math.ceil((t + 0.03 - this.lastT) / bd - 1e-6)); this.hT = this.lastT + n * bd; this.hBeat = this.lastBeat + n; }
+    if (on) { const bd = clamp(this.holdBd, 0.16, 0.6), n = Math.max(1, Math.ceil((t + 0.03 - this.lastT) / bd - 1e-6)); this.hT = this.lastT + n * bd; this.hBeat = this.lastBeat + n; }
     else { this.gridT = null; if (this.wasDrop && (this.hs & 1)) this.hs++; }   // back from a menu in a DROP: on a whole beat
   }
   idle(dt) {
     const c = this.ctx, sc = this.scene || this.booth; if (!c || !this.held || !this.opts.music || !sc || c.state !== 'running') return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    const now = c.currentTime, bd = clamp(this.holdBd, 0.2, 0.6);
+    const now = c.currentTime, bd = clamp(this.holdBd, 0.16, 0.6);
     if (this.hT < now + 0.005) { const k = Math.ceil((now + 0.005 - this.hT) / bd); this.hT += k * bd; this.hBeat += k; }   // after a stall: skip whole beats, stay on the grid
     if (this.hT - now > 0.07) return;                                       // one beat at a time, up to 70 ms ahead, timed by the audio clock
     if (this.hT >= this.quiet) this.playBeat(sc, this.hBeat % sc.beats, -1, this.hT, bd, this.held === 'over' ? 2 : 1);

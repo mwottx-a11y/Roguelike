@@ -116,6 +116,8 @@ export class Run {
     this.tTarget = tempoOf(genreMix(mx.w)); if (!(this.gTempo > 0)) this.gTempo = this.tTarget;
     // the meter's accents: a spell on the downbeat hits harder, one on a weak beat a little softer (music.js)
     this.acc = accentMul(this.beats, n >= 6 ? 8 : 4);
+    let mb = 0; for (let i = 0; i < Math.min(this.step || 0, n); i++) if (!this.wheel[i] || this.wheel[i].id !== 'grace') mb++;
+    this.mBeat = mb;                                                     // a change mid-loop (a Grace Note added): the next slot's beat
   }
   // Class weights of a wheel, for the band: a spell counts its level, a modifier 0.6 of it, and a fused rune 8
   // shared between the classes of its two parents and itself (so fusing two classes keeps both genres playing).
@@ -148,7 +150,7 @@ export class Run {
   // the accent of each slot (2 downbeat, 1 group head, 0 weak; -1 a Grace Note, which takes no beat)
   slotAccents() {
     const n = this.size, lv = accentLevels(this.beats, n >= 6 ? 8 : 4), out = []; let b = 0;
-    for (let i = 0; i < n; i++) out.push(this.wheel[i] && this.wheel[i].id === 'grace' ? -1 : lv[b++] | 0);
+    for (let i = 0; i < n; i++) out.push(this.wheel[i] && this.wheel[i].id === 'grace' ? -1 : this.beats > 1 ? lv[b++] | 0 : 0);   // one beat: nothing to accent
     return out;
   }
   // what the music's conductor may know about the fight (one reused object)
@@ -234,7 +236,7 @@ export class Run {
       if (s.roadie) { this.roadieT -= dt; if (this.roadieT <= 0) { this.roadieT = 18; if (this.shield < 1) { this.shield = 1; this.fx.ring(p.x, p.z, 1.6, 0xd8e4f0, 0.3); } } }
       if (this.chemT > 0) this.chemT -= dt;
       const wk = this.wake;
-      if (wk && wk.t > 0) { wk.t -= dt; wk.acc += mv; if (wk.acc > 0.9) { wk.acc = 0; this.zones.push({ type: 'cloud', x: p.x, z: p.z, r: wk.r, t: 0, dur: wk.life, tick: 0, dmg: wk.dmg, elem: wk.fire && Math.random() < 0.5 ? 'fire' : 'frost', color: wk.fire ? 0xff9a5d : 0x73eff6, o: wk.o }); if (wk.fire && Math.random() < 0.5) this.dropMine(p.x, p.z, wk.dmg * 4, 1.8, wk.o); } }
+      if (wk && wk.t > 0) { wk.t -= dt; wk.acc += mv; if (wk.acc > 0.9) { wk.acc = 0; const k = wk.first || 1; wk.first = 0; this.zones.push({ type: 'cloud', x: p.x, z: p.z, r: wk.r, t: 0, dur: wk.life, tick: 0, dmg: wk.dmg * k, elem: wk.fire && Math.random() < 0.5 ? 'fire' : 'frost', color: wk.fire ? 0xff9a5d : 0x73eff6, o: wk.o }); if (wk.fire && Math.random() < 0.5) this.dropMine(p.x, p.z, wk.dmg * k * 4, 1.8, wk.o); } }
     }
     const ar = st.arena;
     if (ar) { const dx = p.x - ar.x, dz = p.z - ar.z, d = Math.hypot(dx, dz); if (d > ar.r) { p.x = ar.x + dx / d * ar.r; p.z = ar.z + dz / d * ar.r; } }
@@ -316,7 +318,7 @@ export class Run {
     }
     if (!slot) { // empty slot: a weak pluck so no beat is ever dead air
       const t = this.nearest(this.p.x, this.p.z, 11);
-      if (t) this.shoot(t, { spd: 15, dmg: 5 * (s.fork ? 3 : 1), elem: 'arcane', pierce: s.fork ? 3 : 0, size: 0.3, color: 0xcfc4ff });
+      if (t) this.shoot(t, { spd: 15, dmg: 5 * (s.fork ? 3 : 1) * this.tComp(), elem: 'arcane', pierce: s.fork ? 3 : 0, size: 0.3, color: 0xcfc4ff });
       return;
     }
     const lv = slot.lvl, pn = this.pend, mp = s.modPow;
@@ -378,6 +380,9 @@ export class Run {
 
   cast(id, lv, c) {
     const p = this.p, s = this.s, L = 1 + 0.3 * (lv - 1), col = ELEM[RUNES[id].elem].c, A = c.area;
+    // An effect that keeps running (orbs, pets, a storm, a wake) hits on its own clock and is only refreshed by a
+    // cast, so a faster wheel adds no hits: it takes back the tempo compensation c.dmg carries (see tComp).
+    const P = this.gTempo || 1;
     const o = { crit: c.crit, critBonus: c.critBonus, elem: c.elemX || undefined, pop: c.pop || 0 }, D = c.dur || 1;
     switch (id) {
       case 'bolt': {
@@ -408,7 +413,7 @@ export class Run {
       }
       case 'blades': {
         const n = 2 + (lv >= 3) + (lv >= 5) + s.multi;
-        this.orbs = { n: Math.min(8, Math.max(n, this.orbs && this.orbs.t > 0 ? this.orbs.n : 0)), t: 2.6 * D, ang: this.orbs ? this.orbs.ang : 0, r: 1.9 * Math.sqrt(A), dmg: 10.5 * L * c.dmg, o, color: col };
+        this.orbs = { n: Math.min(8, Math.max(n, this.orbs && this.orbs.t > 0 ? this.orbs.n : 0)), t: 2.6 * D, ang: this.orbs ? this.orbs.ang : 0, r: 1.9 * Math.sqrt(A), dmg: 10.5 * L * c.dmg * P, o, color: col };
         break;
       }
       case 'thorns': {
@@ -472,9 +477,9 @@ export class Run {
         for (let k = 0; k < 8; k++) this.shoot(this.loops * 0.4 + k / 8 * TAU, { spd: 22, dmg: 30 * c.dmg, elem: 'frost', color: col, pierce: 99, size: 0.36 * Math.sqrt(A), life: 0.7, long: true, freeze: true, o });
         break;
       }
-      case 'f_tesla': this.storm = { t: 3.2 * D, cd: 0, dmg: 24 * c.dmg, o, r: 7 * Math.sqrt(A) }; break;
+      case 'f_tesla': this.storm = { t: 3.2 * D, cd: 0, dmg: 24 * c.dmg * P, o, r: 7 * Math.sqrt(A) }; break;
       case 'f_halo': {
-        this.orbs = { n: 8, t: 3.6, ang: this.orbs ? this.orbs.ang : 0, r: 2.7 * Math.sqrt(A), dmg: 22 * c.dmg, o, color: 0xffffff };
+        this.orbs = { n: 8, t: 3.6, ang: this.orbs ? this.orbs.ang : 0, r: 2.7 * Math.sqrt(A), dmg: 22 * c.dmg * P, o, color: 0xffffff };
         const a = this.aimDir(); for (let k = 0; k < 2; k++) this.shoot(a + (k - 0.5) * 0.7, { spd: 13, dmg: 20 * c.dmg, elem: 'steel', color: col, pierce: 99, type: 'chakram', life: 2.2, size: 0.8 * Math.sqrt(A), o, age: 0, cd: new Map() });
         break;
       }
@@ -511,10 +516,10 @@ export class Run {
         this.mines.forEach(m => { if (m.t === 0) m.life = 12 * D; });
         break;
       }
-      case 'wake': this.wake = { t: (lv >= 5 ? 4.2 : 2.8) * D, acc: 1, r: (lv >= 3 ? 1.5 : 1.15) * A, life: 2.4 * D, dmg: 6.5 * L * c.dmg, o }; break;
+      case 'wake': this.wake = { t: (lv >= 5 ? 4.2 : 2.8) * D, acc: 1, r: (lv >= 3 ? 1.5 : 1.15) * A, life: 2.4 * D, dmg: 6.5 * L * c.dmg * P, first: 1 / P, o }; break;   // first: the cloud the cast drops at once keeps the compensation
       case 'decoy': if (this.decoy) this.decoy.t = 0, this.updateSummons(0); this.decoy = { x: p.x, z: p.z, t: (lv >= 3 ? 3.8 : 2.8) * D, dmg: 34 * L * c.dmg, r: (lv >= 5 ? 3.6 : 2.5) * A, o }; this.fx.burst(p.x, p.z, col, 8, { up: 2 }); break;
       case 'dynamo': {
-        const R = (lv >= 3 ? 3.3 : 2.6) * A, dm = (7 + this.moved * 3.2) * L * c.dmg; this.moved = 0;
+        const R = (lv >= 3 ? 3.3 : 2.6) * A, dm = (7 + this.moved * 3.2 * P) * L * c.dmg; this.moved = 0;   // the distance run between casts shrinks as the wheel speeds up
         if (lv >= 5) for (const e of this.enemies) if (!e.dead && !e.boss && (e.x - p.x) ** 2 + (e.z - p.z) ** 2 < (R + e.r) ** 2) e.stun = Math.max(e.stun, 0.5);
         this.aoe(p.x, p.z, R, dm, 'volt', o); this.audio.sfx('zap');
         break;
@@ -539,16 +544,16 @@ export class Run {
       }
       case 'hound': {
         const cap = 2 + (lv >= 5) + s.multi; if (this.pets.length >= cap) this.pets.shift();
-        this.pets.push({ x: p.x, z: p.z, t: (lv >= 3 ? 7.5 : 5.5) * D, dmg: 10 * L * c.dmg, cd: 0, o, a: 0 });
+        this.pets.push({ x: p.x, z: p.z, t: (lv >= 3 ? 7.5 : 5.5) * D, dmg: 10 * L * c.dmg * P, cd: 0, o, a: 0 });
         break;
       }
       case 'f_pack': {
-        this.pets = this.pets.slice(-2); for (let k = 0; k < 3; k++) this.pets.push({ x: p.x + rnd(-1, 1), z: p.z + rnd(-1, 1), t: 5 * D, dmg: 24 * c.dmg, cd: k * 0.1, o, a: 0, big: true });
-        if (!this.decoy) this.decoy = { x: p.x, z: p.z, t: 3 * D, dmg: 60 * c.dmg, r: 3.4 * A, o };
+        this.pets = this.pets.slice(-2); for (let k = 0; k < 3; k++) this.pets.push({ x: p.x + rnd(-1, 1), z: p.z + rnd(-1, 1), t: 5 * D, dmg: 24 * c.dmg * P, cd: k * 0.1, o, a: 0, big: true });
+        if (!this.decoy) this.decoy = { x: p.x, z: p.z, t: 3 * D, dmg: 60 * c.dmg * P, r: 3.4 * A, o };
         break;
       }
       case 'f_jugger': {
-        this.jugger = { t: 3 * D, dmg: 42 * c.dmg, cd: 0, r: 1.9 * Math.sqrt(A), o }; this.moved = 0;
+        this.jugger = { t: 3 * D, dmg: 42 * c.dmg * P, cd: 0, r: 1.9 * Math.sqrt(A), o }; this.moved = 0;
         this.aegisMax = Math.max(this.aegisMax, 3); if (this.time - (this.aegisAt || -99) >= 6 && this.shield < this.aegisMax) { this.aegisAt = this.time; this.shield++; }
         break;
       }
@@ -558,7 +563,7 @@ export class Run {
         if (n) this.heal(Math.min(4, 0.5 + n * 0.35));
         break;
       }
-      case 'f_lane': this.wake = { t: 3.4 * D, acc: 1, r: 1.6 * A, life: 2.8 * D, dmg: 13 * c.dmg, o, fire: true }; break;
+      case 'f_lane': this.wake = { t: 3.4 * D, acc: 1, r: 1.6 * A, life: 2.8 * D, dmg: 13 * c.dmg * P, first: 1 / P, o, fire: true }; break;
       case 'beam': {
         const a = this.aimDir(), w = 0.45 * (lv >= 3 ? 1.6 : 1) * A, len = 13;
         const go = () => {
