@@ -8,11 +8,11 @@
 //      (coming in)                ─► in  ─► lowpass ──┼─► pump ─┼─► music ─► master lowpass ─► comp ─┐
 //      (going out)                ─► out ─► highpass ─┘ (+echo) │                                    ├─► limiter ─► out
 //   sound effects ───────────────────────────────────────────────────────────────────────────────────┘
-import { Song, genreMix, ELEM_GENRE, MODES } from './music.js';
+import { Song, genreMix, ELEM_GENRE, MODES, accentLevels } from './music.js';
 import { GENRES } from './genres/index.js';
-import { layerEvents } from './blend.js';
+import { layerEvents, tempoOf } from './blend.js';
 import { Mixer, DROP_HOLD } from './mixer.js';
-import { Synth, ELEM_INST, mtof } from './synth.js';
+import { Synth, ELEM_INST, LOUD, mtof } from './synth.js';
 
 // part levels into the desk (set by measurement: tools/rendertest.mjs)
 export const PART_GAIN = { kit: 1, tops: 1.1, bass: 0.9, comp: 1.6, color: 0.95, lead: 0.75, rune: 0.8 };
@@ -25,12 +25,56 @@ const CAL = {
 };
 const ORDER = { kit: 0, bass: 1, lead: 2, comp: 3, tops: 4, color: 5 };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const ROLE = { lead: 0, bass: 1, comp: 2, color: 0 };   // which LOUD column levels a part (synth.js)
+// How long a genre's colour notes are in this song, 0 (short blips) .. 1 (held a beat or more): a held colour is
+// levelled by the energy of a held note (LOUD column 3), a short one by its peak, and anything between by both.
+const HELD = new WeakMap();
+function heldness(song, g) {
+  let m = HELD.get(song); if (!m) HELD.set(song, m = {});
+  if (m[g] === undefined) { let n = 0, d = 0; for (let i = 0; i < 4; i++) for (const list of song.stem(i, 4, 4, g, 'color')) for (const e of list) if (typeof e.n === 'number') { n++; d += e.d; } m[g] = n ? clamp((d / n - 0.25) / 0.75, 0, 1) : 0; }
+  return m[g];
+}
+// a song's player for this layer against the pack's reference patch, in the layer's role (synth.js LOUD): the gain
+// that keeps the band's calibrated balance when the song brought someone else
+function bandGain(song, g, part, ii) {
+  const b = song.band(g), ref = GENRES[g].inst, P = part === 'lead' ? b.lead[ii] : b[part], R = part === 'lead' ? ref.lead[ii] : ref[part], k = ROLE[part];
+  if (k === undefined || P === R || !LOUD[P] || !LOUD[R]) return { bi: P, bk: 1 };
+  let dB = LOUD[R][k] - LOUD[P][k];
+  if (part === 'color') { const w = heldness(song, g); dB = (1 - w) * dB + w * (LOUD[R][3] - LOUD[P][3]); }
+  return { bi: P, bk: clamp(Math.pow(10, dB / 20), 0.3, 3) };
+}
+// The band's feel (Song.band): s16 swings the sixteenths inside each eighth, then s8 swings the eighths. In /8 the
+// beat is an eighth, so s8 swings its half (a sixteenth) and s16 has nothing to act on.
+function warp(o, F, unit) {
+  if (unit === 4 && F.s16 !== 0.5) { const h = o < 0.5 ? 0 : 0.5, u = (o - h) * 2; o = h + (u < 0.5 ? u * F.s16 * 2 : F.s16 + (u - 0.5) * (1 - F.s16) * 2) / 2; }
+  const s = F.s8; return s === 0.5 ? o : o < 0.5 ? o * s * 2 : s + (o - 0.5) * (1 - s) * 2;
+}
+// Every skill answers in its own voice and figure, so the order of the wheel is something you hear.
+// [patch, figure]: one = a note; two = the note twice; up = the note, then the chord tone above; fall = the note,
+// then the scale step below; arp = three chord tones up; stab = the chord; low = an octave down, held longer.
+export const RUNE_VOICE = {
+  bolt: ['glock', 'one'], wisps: ['kalimba', 'two'], beam: ['glass', 'up'], decoy: ['harp', 'arp'],
+  fireball: ['brass', 'one'], meteor: ['trumpet', 'low'], mines: ['pizz', 'two'],
+  nova: ['bell', 'stab'], lance: ['whistle', 'up'], wake: ['vibes', 'fall'],
+  chain: ['square', 'arp'], totem: ['b3', 'stab'], dynamo: ['clav', 'two'],
+  blades: ['harpsi', 'one'], chakram: ['steel', 'up'], wave: ['pickbass', 'low'], aegis: ['choir', 'stab'],
+  thorns: ['marimba', 'one'], spores: ['kalimba', 'fall'], roots: ['nylon', 'low'],
+  rift: ['sync', 'fall'], hex: ['oboe', 'one'], siphon: ['glass', 'fall'], hound: ['sawlead', 'low'],
+};
+// a fused rune plays the chord in its element's big voice
+export const FUSION_VOICE = { arcane: 'choir', fire: 'brass', frost: 'bell', volt: 'b3', void: 'warmpad', nature: 'harp', steel: 'steel' };
+// a modifier plays a hand drum (two when it has two): a modifier on a downbeat is heard as one
+export const MOD_HIT = { amp: ['clap'], twin: ['rim', 'rim'], echo: ['rim', 'rim'], grow: ['tom2'], sharp: ['cow'], grace: ['rim'], blood: ['tom3'], coda: ['tamb'], reprise: ['cow', 'cow'], transmute: ['shaker', 'shaker'], staccato: ['rim'], fermata: ['ohat'], cresc: ['tom1', 'tom2'] };
+// how hard a skill answers on a weak beat, a group head and the downbeat (game.js scales its damage the same way)
+const ACCENT_V = [0.8, 1.06, 1.28];
+// a rune voice at its role's loudness: single notes at -29 dB, chords at -32 dB (synth.js LOUD)
+const voiceGain = (P, chord) => (LOUD[P] ? clamp(Math.pow(10, ((chord ? -32 : -29) - LOUD[P][chord ? 2 : 0]) / 20), 0.4, 2.5) : 1);
 
 export class Audio {
   constructor(opts) {
     this.opts = opts; this.ctx = null; this.last = {}; this.song = null; this.scene = null; this.mixer = new Mixer();
     this.rand = (opts && opts.rand) || Math.random; this.mix = genreMix({ arcane: 1 }); this.mixer.cue(this.mix);
-    this.gridT = null; this.hs = 0; this.wasDrop = false; this.held = 0; this.holdBd = 0.42; this.hBeat = 0; this.hAcc = 0; this.late = 0; this.steps = 0; this.toasts = []; this.lastT = 0; this.lastBeat = 0; this.hT = 0; this.booth = null; this.quiet = 0;
+    this.keys = []; this.gridT = null; this.hs = 0; this.wasDrop = false; this.held = 0; this.holdBd = 0.42; this.hBeat = 0; this.hAcc = 0; this.late = 0; this.steps = 0; this.toasts = []; this.lastT = 0; this.lastBeat = 0; this.hT = 0; this.booth = null; this.quiet = 0;
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) this.resync(); });
   }
   unlock() {
@@ -73,7 +117,8 @@ export class Audio {
   // A fresh song for the current wheel. o.intro: two bars of rhythm section first (a stage start).
   newSong(seed, o = {}) {
     const s = seed != null ? seed >>> 0 : (this.rand() * 4294967296) >>> 0;
-    this.song = new Song(s, this.mix, { prevKey: this.song ? this.song.keyPc : undefined });
+    this.song = new Song(s, this.mix, { prevKey: this.song ? this.song.keyPc : undefined, avoid: this.keys });
+    this.keys = [this.song.keyPc, ...this.keys].slice(0, 2);            // never the key of either of the last two songs
     this.mixer.reset(this.song, { intro: !!o.intro }); this.booth = this.scene || this.booth; this.scene = null; this.gridT = null; this.hs = 0; this.wasDrop = false;
     return this.song;
   }
@@ -81,6 +126,8 @@ export class Audio {
   // the tune), o.now = cut on the next downbeat instead of mixing (menus).
   setMix(elemWeights, o = {}) { this.mix = genreMix(elemWeights); this.mixer.cue(this.mix, { first: ELEM_GENRE[o.first], now: o.now }); }
   info() { return this.song ? this.mixer.air.style.name + ' in ' + this.song.keyLabel : ''; }
+  // the tempo the cued classes ask for (blend.js tempoOf): the menu's record player turns at it
+  tempo() { return tempoOf(this.mix); }
   decks() { return this.mixer.decks(); }
   stats() { return { tier: this.scene ? this.scene.tier : 2, level: this.mixer.level, live: this.syn && this.ctx ? this.syn.live(this.ctx.currentTime) : 0, late: this.late, steps: this.steps, seed: this.song ? this.song.seed : 0 }; }
   takeToast() { return this.toasts.shift() || null; }
@@ -108,18 +155,32 @@ export class Audio {
     this.playBeat(sc, beat, half, t, bd, 0);
     if (half < 1) { this.lastT = t; this.lastBeat = beat; }
     if (!hold && m.drop) { this.syn.drum(this.bMain, 'rock', 'hat', t + m.dur * 0.5, 0.6); if (sc.frame.accents.includes(beat)) this.syn.drum(this.dry, 'rock', 'clap', t, 0.7); }
-    // the rune that just fired answers on a chord tone under the tune, in its element's voice
+    // the rune that just fired answers on a chord tone under the tune, in its own voice, as hard as its beat
     const d = m.def;
-    if (d && !this.solo) {
-      const f = sc.frame, g = PART_GAIN.rune;
-      if (d.fusion) this.syn.note(this.rDry, { n: f.voicing[0] + 12, ns: f.voicing.map(x => x + 12), d: half < 0 ? 0.9 : 0.45, v: 0.6 }, t, bd, g, 'brass');
-      else if (d.type === 'mod') { const cl = f.clave.includes(beat * f.ppb); this.syn.drum(this.dry, 'hand', cl ? 'cow' : 'rim', t, 0.7); if (half < 0) this.syn.drum(this.dry, 'hand', m.slot % 2 ? 'tom1' : 'rim', t + m.dur * 0.5, 0.45); }
-      else {
-        let n = f.rune[beat] || f.voicing[m.slot % 3] + 12;
-        if (half === 1) for (let k = 1; k <= 12; k++) if (f.chord.pcs.includes((((n + k - f.tonic) % 12) + 12) % 12)) { n += k; break; }   // the wheel arpeggiates upward through the drop
-        this.syn.note(this.rDry, { n, d: Math.min(0.3, m.dur * 0.8) / bd, v: 0.45 + 0.05 * Math.min(5, m.lvl || 1) }, t, bd, g, ELEM_INST[d.elem] || 'vibes');
-      }
+    if (d && !this.solo) this.answer(d, m, sc.frame, beat, half, t, bd);
+  }
+  answer(d, m, f, beat, half, t, bd) {
+    const syn = this.syn, acc = ACCENT_V[accentLevels(m.beats, m.unit)[m.beat] || 0], g = PART_GAIN.rune;
+    if (d.type === 'mod') {
+      const hits = MOD_HIT[d.id] || ['rim'];
+      syn.drum(this.dry, 'hand', hits[0], t, 0.7 * acc);
+      if (hits[1] && half < 0) syn.drum(this.dry, 'hand', hits[1], t + m.dur * 0.5, (d.id === 'echo' ? 0.3 : 0.45) * acc);
+      return;
     }
+    const tone = n => (((n - f.tonic) % 12) + 12) % 12, up = n => { for (let k = 1; k <= 12; k++) if (f.chord.pcs.includes(tone(n + k))) return n + k; return n + 12; };
+    const v = (0.45 + 0.05 * Math.min(5, m.lvl || 1)) * acc;
+    if (d.fusion) { const P = FUSION_VOICE[d.elem] || 'brass'; syn.note(this.rDry, { n: f.voicing[0] + 12, ns: f.voicing.map(x => x + 12), d: half < 0 ? 0.9 : 0.45, v: 0.6 * acc }, t, bd, g * voiceGain(P, true), P); return; }
+    const V = RUNE_VOICE[d.id] || [ELEM_INST[d.elem] || 'vibes', 'one'], P = V[0], fig = V[1], gg = g * voiceGain(P, fig === 'stab');
+    let n = f.rune[beat] || f.voicing[m.slot % 3] + 12;
+    if (half === 1) n = up(n);                                       // the wheel arpeggiates upward through the drop
+    const len = Math.min(0.3, m.dur * 0.8), gap = Math.min(0.11, m.dur * 0.5), N = (x, at, l, vv) => syn.note(this.rDry, { n: x, d: l / bd, v: vv }, at, bd, gg, P);
+    if (fig === 'stab') { syn.note(this.rDry, { n: f.voicing[0] + 12, ns: f.voicing.map(x => x + 12), d: len / bd, v }, t, bd, gg, P); return; }
+    if (fig === 'low') { N(n - 12, t, Math.min(0.45, m.dur * 1.2), v); return; }
+    if (fig === 'arp') { const s3 = Math.max(0.035, Math.min(0.07, m.dur / 3)); let x = n; for (let k = 0; k < 3; k++, x = up(x)) N(x, t + k * s3, s3 * 1.4, v * (k ? 0.75 : 1)); return; }
+    N(n, t, fig === 'one' ? len : gap * 0.9, v);
+    if (fig === 'two') N(n, t + gap, gap * 0.9, v * 0.7);
+    else if (fig === 'up') N(up(n), t + gap, len, v * 0.8);
+    else if (fig === 'fall') { const sc = f.chord.scale; let x = n - 1; while (!sc.includes(tone(x)) && x > n - 4) x--; N(x, t + gap, len, v * 0.8); }
   }
 
   // A downbeat: ask the DJ for the scene, resolve its layers to events, move the desk.
@@ -127,18 +188,19 @@ export class Audio {
     const song = this.song; song.setVariant(m.boss ? 'boss' : null);
     const sc = this.mixer.bar(m), T = sc.table, barSec = bd * m.beats;
     sc.beats = m.beats; sc.unit = m.unit; sc.frame = song.frame(sc.idx, m.beats, m.unit);
-    sc.sw = m.unit === 4 ? sc.swing : 0.5; this.syn.swing = sc.sw;
+    sc.feel = song.band(sc.feelG).feel; sc.warp = sc.feel.s8 !== 0.5 || (m.unit === 4 && sc.feel.s16 !== 0.5); this.syn.swing = sc.feel.s8;
     const L = [];
     for (const l of sc.layers) {
       let ev = layerEvents(song, T, l, sc.idx, m.beats, m.unit);
       if (l.oct) ev = ev.map(list => list.map(e => ({ o: e.o, d: e.d, v: e.v, p: e.p, s: e.s, n: e.n + l.oct })));
       const isIn = sc.entering && sc.entering.includes(l.g + ':' + l.part);
-      L.push({ g: l.g, part: l.part, ev, inst: l.inst, maxP: Math.min(sc.maxP[l.part], l.onlyP == null ? 3 : l.onlyP), kit: GENRES[l.g].drumKit, dbl: !!l.dbl,
+      const bg = l.part === 'kit' || l.part === 'tops' ? { bi: null, bk: 1 } : bandGain(song, l.part === 'lead' ? l.ig : l.g, l.part, l.ii | 0);
+      L.push({ g: l.g, part: l.part, ev, inst: l.inst, bi: bg.bi, bk: bg.bk, maxP: Math.min(sc.maxP[l.part], l.onlyP == null ? 3 : l.onlyP), kit: GENRES[l.g].drumKit, dbl: !!l.dbl,
         gain: l.lvl * PART_GAIN[l.part] * ((CAL[l.g] && CAL[l.g][l.part]) || 1) * (isIn && sc.enterBar === 1 ? 0.6 : 1),
         route: l.part === 'kit' || l.part === 'bass' ? this.rDry : isIn ? this.rIn : this.rMain });
     }
     if (m.boss && !L.some(l => l.dbl)) { const ld = L.find(l => l.part === 'lead'); if (ld) L.push({ ...ld, ev: ld.ev.map(list => list.map(e => ({ o: e.o, d: e.d, v: e.v, p: e.p, s: e.s, n: e.n - 12 }))), inst: 'sawlead', gain: ld.gain * 0.4, dbl: true }); }
-    for (const l of sc.leave) L.push({ g: l.g, part: l.part, ev: layerEvents(song, T, l, sc.idx, m.beats, m.unit), inst: l.inst, maxP: 1, kit: GENRES[l.g].drumKit, dbl: false, gain: l.lvl * PART_GAIN[l.part] * 0.8, route: this.rOut });
+    for (const l of sc.leave) { const bg = l.part === 'tops' ? { bi: null, bk: 1 } : bandGain(song, l.g, l.part, 0); L.push({ g: l.g, part: l.part, ev: layerEvents(song, T, l, sc.idx, m.beats, m.unit), inst: l.inst, bi: bg.bi, bk: bg.bk, maxP: 1, kit: GENRES[l.g].drumKit, dbl: false, gain: l.lvl * PART_GAIN[l.part] * 0.8, route: this.rOut }); }
     L.sort((a, b) => ORDER[a.part] - ORDER[b.part] || a.dbl - b.dbl);
     sc.L = this.solo ? L.filter(l => l.part === this.solo) : L;   // solo: one part alone, for the level measurements
     // the desk: every move is a setTargetAtTime toward where it should be by the end of the bar
@@ -157,7 +219,7 @@ export class Audio {
 
   // Schedule one beat (or one half of it in a DROP) of the scene. booth: 1 = backstage loop, 2 = bass and chords only.
   playBeat(sc, beat, half, t, bd, booth) {
-    const syn = this.syn, sw = sc.sw, tier = sc.tier; let kick = false;
+    const syn = this.syn, F = sc.feel, wp = sc.warp, unit = sc.unit, tier = sc.tier; let kick = false;
     let budget = clamp(Math.round(52 * (half < 0 ? bd : bd / 2)), 4, 24) - 1;      // one voice is kept for the rune answer
     for (const l of sc.L) {
       const list = l.ev[beat]; if (!list) continue;
@@ -173,9 +235,9 @@ export class Audio {
         const drum = typeof e.n === 'string';
         if (sc.roll && part === 'kit' && !booth && (e.n === 'kick' || e.n === 'snare' || e.n === 'clap') && !(beat === 0 && e.o === 0)) continue;
         const cost = e.ns ? e.ns.length : 1; if (e.p > 0 && budget < cost) continue; budget -= cost;
-        const o = sw !== 0.5 ? (e.o < 0.5 ? e.o * sw * 2 : sw + (e.o - 0.5) * (1 - sw) * 2) : e.o, at = t + (half === 1 ? o - 0.5 : o) * bd;
+        const o = wp ? warp(e.o, F, unit) : e.o, at = t + (half === 1 ? o - 0.5 : o) * bd;
         if (drum) { syn.drum(part === 'kit' ? this.dry : l.route.out, l.kit, e.n, at, e.v * l.gain); if (part === 'kit' && e.n === 'kick' && e.o === 0) kick = true; }
-        else syn.note(l.route, e, at, bd, l.gain, l.inst);
+        else syn.note(l.route, e, at, bd, (l.inst || e.i) === l.bi ? l.gain * l.bk : l.gain, l.inst);
       }
     }
     if (booth) return;
@@ -227,7 +289,7 @@ export class Audio {
     const t = c.currentTime + 0.03, T = this.song.tonic, sc = MODES[this.song.activeMode], own = this.mixer.air.own, r = { out: this.fxg, send: this.send };
     this.quiet = t + 5 * 0.42;                                            // the hold loop waits for the home chord
     this.syn.note(r, { n: T + 12, ns: [T + 12, T + 12 + sc[2], T + 19], d: 5, v: 0.7, x: { pad: 1 } }, t, 0.42, 1, 'strings');
-    this.syn.note(r, { n: 36 + (T % 12), d: 4, v: 0.9 }, t, 0.42, 1, GENRES[own.bass].inst.bass);
+    this.syn.note(r, { n: 36 + (T % 12), d: 4, v: 0.9 }, t, 0.42, bandGain(this.song, own.bass, 'bass', 0).bk, this.song.band(own.bass).bass);
     this.syn.drum(this.fxg, GENRES[own.kit].drumKit, 'crash', t, 0.9);
   }
 

@@ -41,15 +41,33 @@ saw(tab('saw80', 64), 1, 0.8); saw(tab('saw60', 64), 1, 0.6); sqr(tab('sq50', 64
 // reproduces, so the line has to be readable from 130-370 Hz.
 harm('finger', [1, 0.55, 0.38, 0.24, 0.14, 0.08]);
 harm('organbass', [1, 0.7, 0.45, 0.28, 0.16, 0.08]);
-// 25% pulse (the NES lead): +1 for a quarter of the cycle, -1 for the rest
-{
-  const w = tab('pulse25', 32), re = [], im = [];
-  for (let k = 1; k <= 32; k++) { const c = NQ * 2 / (Math.PI * k); re[k] = c * Math.sin(Math.PI * k / 2); im[k] = c * (1 - Math.cos(Math.PI * k / 2)); }
+// Pulses (the NES leads): +1 for `duty` of the cycle, -1 for the rest. 25% is the classic lead, 12.5% the thin one.
+function pulse(name, duty) {
+  const w = tab(name, 32), re = [], im = [], a = 2 * Math.PI * duty;
+  for (let k = 1; k <= 32; k++) { const c = NQ * 2 / (Math.PI * k); re[k] = c * Math.sin(a * k); im[k] = c * (1 - Math.cos(a * k)); }
   // rotate the cycle so it starts where the band-limited rising edge crosses zero (every table starts at a zero crossing)
   const val = x => { let v = 0; for (let k = 1; k <= 32; k++) v += re[k] * Math.cos(k * x) + im[k] * Math.sin(k * x); return v; };
   let lo = -0.2, hi = 0; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (val(m) < 0) lo = m; else hi = m; }
   for (let k = 1; k <= 32; k++) { w.re[k] = re[k] * Math.cos(k * hi) + im[k] * Math.sin(k * hi); w.im[k] = im[k] * Math.cos(k * hi) - re[k] * Math.sin(k * hi); }
 }
+pulse('pulse25', 0.25); pulse('pulse12', 0.125);
+// The wider band (one table each, sine terms only, so every one starts at a zero crossing):
+harm('piano', [1, 0.62, 0.34, 0.26, 0.14, 0.1, 0.06, 0.04, 0.025]);      // struck string: a bright attack, filtered as it decays
+harm('reed', [1, 0.75, 0.55, 0.45, 0.32, 0.26, 0.18, 0.13, 0.1, 0.07]);  // accordion and harmonica reeds, played in detuned pairs
+harm('clar', [1, 0, 0.42, 0, 0.24, 0, 0.12, 0, 0.06]);                   // a clarinet's odd harmonics
+harm('oboe', [0.5, 1, 0.75, 0.48, 0.32, 0.2, 0.12, 0.07]);               // nasal: the 2nd harmonic over the fundamental
+harm('sax', [1, 0.8, 0.62, 0.5, 0.38, 0.3, 0.22, 0.15, 0.1, 0.07, 0.05]);
+harm('whistle', [1, 0.04, 0.09]);                                         // tin whistle: almost a sine
+harm('harp', [1, 0.38, 0.16, 0.08, 0.04]);
+harm('guitar', [1, 0.46, 0.27, 0.16, 0.09, 0.05]);
+harm('steelpan', [1, 0.78, 0.42, 0.16, 0.07]);
+harm('upright', [1, 0.62, 0.36, 0.2, 0.09, 0.04]);
+harm('pick', [1, 0.72, 0.56, 0.42, 0.3, 0.22, 0.16, 0.11]);
+harm('choir', [0.55, 1, 0.9, 0.5, 0.3, 0.24, 0.28, 0.22, 0.12, 0.06]);    // an "aah": energy around the 2nd-3rd and 7th-8th
+harm('sync', [1, 0.45, 0.5, 0.62, 0.8, 0.86, 0.68, 0.48, 0.3, 0.18, 0.1]); // hard-sync lead: a bright formant bump
+harm('b3', [1, 0.95, 0.72, 0.46, 0, 0.36, 0, 0.26]);                      // drawbars 888 with the 4' and 2 2/3'
+harm('pipes', [0.42, 1, 0.92, 0.72, 0.6, 0.5, 0.4, 0.3, 0.22, 0.14]);     // chanter: loud, nasal, all harmonics
+harm('sine20', [0.2]);                                                     // an inharmonic partial, pre-scaled (kalimba)
 // drums: a beater click (knock on the fundamental, click on the 4th harmonic), a drum head with overtones, a
 // timpani (partials 1 : 1.5 : 2 : 2.5 ... of the note, written on a table an octave down) and a ride "ping": a sine
 // on harmonic 20 plus two band-limited squares on 26 and 31 (their thirds land on 78 and 93; played at 205 Hz
@@ -90,6 +108,73 @@ export const PATCH = {
   finger: { o: [['finger', 1, 0]], a: 0.006, d: 0.7, s: 0, r: 0.05, lvl: 0.36 },
   slap: { o: [['slap', 1, 0]], a: 0.002, d: 0.3, s: 0, r: 0.03, lp: [2400, 600, 0.08], lvl: 0.24 },
   organbass: { o: [['organbass', 1, 0]], a: 0.01, d: 0, s: 1, r: 0.05, lvl: 0.24 },
+  // ----- the wider band: each genre draws its players for a song from pools of these (genres/*.js `band`)
+  // keys and plucked strings
+  piano: { o: [['piano', 1, 0]], a: 0.002, d: 1.1, s: 0, r: 0.08, lp: [5200, 1600, 0.5], lvl: 0.091 },
+  harp: { o: [['harp', 1, 0]], a: 0.002, d: 0.9, s: 0, r: 0.08, lvl: 0.129 },
+  guitar: { o: [['guitar', 1, 0]], a: 0.002, d: 0.7, s: 0, r: 0.05, lp: [3400, 1400, 0.25], lvl: 0.113 },
+  wah: { o: [['sawtooth', 1, 0]], a: 0.002, d: 0.26, s: 0, r: 0.04, lp: [450, 2600, 0.09], q: 5, lvl: 0.146 },
+  tres: { o: [['nylon', 1, 0], ['nylon', 2, 4]], a: 0.002, d: 0.42, s: 0, r: 0.05, hp: 220, lvl: 0.099 },
+  bouzouki: { o: [['guitar', 1, -3], ['guitar', 2, 3]], a: 0.002, d: 0.6, s: 0, r: 0.05, hp: 160, lvl: 0.041 },
+  banjo: { o: [['pick', 1, 0]], a: 0.002, d: 0.24, s: 0, r: 0.03, hp: 420, lvl: 0.105 },
+  pizz: { o: [['sawtooth', 1, 0]], a: 0.002, d: 0.17, s: 0, r: 0.03, lp: 1500, lvl: 0.3 },
+  // mallets and bells
+  steel: { o: [['steelpan', 1, 0]], a: 0.002, d: 0.65, s: 0, r: 0.08, hp: 180, lvl: 0.095 },
+  kalimba: { o: [['sine', 1, 0], ['sine20', 5.92, 0]], a: 0.002, d: 0.55, s: 0, r: 0.06, lvl: 0.16 },
+  glock: { o: [['sine', 1, 0], ['sine35', 2.71, 0]], a: 0.002, d: 0.95, s: 0, r: 0.1, lvl: 0.132 },
+  // blown and bowed
+  trumpet: { o: [['sawtooth', 1, 0]], a: 0.02, d: 0, s: 0.82, r: 0.06, lp: [900, 3800, 0.05], lvl: 0.174, vib: 1 },
+  mute: { o: [['sawtooth', 1, 0]], a: 0.015, d: 0, s: 0.8, r: 0.05, lp: 3000, hp: 1100, lvl: 0.2, vib: 1 },
+  sax: { o: [['sax', 1, 0]], a: 0.025, d: 0, s: 0.85, r: 0.07, lp: 2600, lvl: 0.06, vib: 1 },
+  clarinet: { o: [['clar', 1, 0]], a: 0.03, d: 0, s: 0.9, r: 0.06, lvl: 0.107, vib: 1 },
+  oboe: { o: [['oboe', 1, 0]], a: 0.025, d: 0, s: 0.88, r: 0.06, hp: 250, lvl: 0.063, vib: 1 },
+  whistle: { o: [['whistle', 1, 0]], a: 0.02, d: 0, s: 0.9, r: 0.05, lvl: 0.137, vib: 1 },
+  pipes: { o: [['pipes', 1, 0]], a: 0.015, d: 0, s: 1, r: 0.05, hp: 400, lvl: 0.042 },
+  accordion: { o: [['reed', 1, -7], ['reed', 1, 7]], a: 0.02, d: 0, s: 0.92, r: 0.06, lp: 3200, lvl: 0.042 },
+  cello: { o: [['sawtooth', 1, 0]], a: 0.03, d: 0, s: 0.9, r: 0.08, lp: 1300, lvl: 0.24, vib: 1 },
+  b3: { o: [['b3', 1, 0]], a: 0.006, d: 0, s: 1, r: 0.04, lvl: 0.033, vib: 1 },
+  choir: { o: [['choir', 1, -5], ['choir', 1, 5]], a: 0.1, d: 0, s: 1, r: 0.2, lp: 2400, lvl: 0.022 },
+  // synths
+  supersaw: { o: [['sawtooth', 1, -14], ['saw80', 1, 0], ['sawtooth', 1, 14]], a: 0.01, d: 0, s: 0.85, r: 0.1, lp: 4200, lvl: 0.094, vib: 1 },
+  pwm: { o: [['square', 1, -9], ['pulse25', 1, 9]], a: 0.008, d: 0, s: 0.85, r: 0.08, lp: 3000, lvl: 0.07, vib: 1 },
+  sync: { o: [['sync', 1, 0]], a: 0.006, d: 0, s: 0.85, r: 0.06, lp: 5200, lvl: 0.043, vib: 1 },
+  glass: { o: [['sine', 1, 0], ['sine35', 2.005, 0]], a: 0.04, d: 0, s: 0.9, r: 0.18, lvl: 0.122 },
+  warmpad: { o: [['triangle', 1, -7], ['saw60', 1, 7]], a: 0.12, d: 0, s: 1, r: 0.25, lp: 1500, lvl: 0.089 },
+  distlead: { o: [['sawtooth', 1, 0], ['sq50', 1, 7]], a: 0.004, d: 0, s: 0.9, r: 0.05, lvl: 0.07, bus: 'dist', vib: 1 },
+  chiptri: { o: [['triangle', 1, 0]], a: 0.003, d: 0, s: 0.9, r: 0.03, lvl: 0.166 },
+  pulse12: { o: [['pulse12', 1, 0]], a: 0.003, d: 0, s: 0.85, r: 0.03, lvl: 0.134 },
+  // basses (all carry a 2nd and 3rd harmonic: see the note above the bass tables)
+  upright: { o: [['upright', 1, 0]], a: 0.008, d: 0.6, s: 0, r: 0.05, lvl: 0.328 },
+  pickbass: { o: [['pick', 1, 0]], a: 0.002, d: 0.55, s: 0, r: 0.04, lp: [2600, 900, 0.2], lvl: 0.178 },
+  reese: { o: [['synbass', 0.5, -12], ['synbass', 0.5, 12]], a: 0.006, d: 0, s: 0.85, r: 0.05, lp: 800, lvl: 0.18 },
+  moog: { o: [['synbass', 0.5, 0]], a: 0.003, d: 0, s: 0.75, r: 0.04, lp: [1800, 320, 0.14], q: 3, lvl: 0.29 },
+  acid: { o: [['synbass', 0.5, 0]], a: 0.003, d: 0, s: 0.7, r: 0.04, lp: [2600, 380, 0.11], q: 9, lvl: 0.226 },
+  tribass: { o: [['nylon', 1, 0]], a: 0.004, d: 0, s: 0.9, r: 0.03, lvl: 0.55 },
+};
+// Loudness of every patch, measured by tools/patchcal.mjs, A-weighted, in dB: [the loudest 125 ms of a lead note C5,
+// of a bass note E2, of a chord G3 C4 E4, and the energy of a held C5 over 0.45 s]. When a song swaps a genre's player
+// for another (music.js band) the engine scales the layer by the difference in its role (the colour layer, which
+// holds long notes, by the held energy), so a band keeps the balance its pack was calibrated with.
+export const LOUD = {
+  square: [-27.6, -36.1, -30.7, -27.8], sawlead: [-30.6, -38.2, -33.6, -31.6], fiddle: [-30.6, -38.4, -33.6, -30.9],
+  flute: [-25.5, -42.8, -30.3, -25.7], brass: [-30.7, -37.9, -33.2, -32.2], clav: [-28.7, -38.3, -33.5, -34.1],
+  vibes: [-26.1, -40.7, -30.6, -29.4], marimba: [-26.9, -40.3, -31, -32.2], epiano: [-30.2, -46.2, -35, -34],
+  harpsi: [-37.3, -46.3, -41.3, -42.2], pluck: [-39.2, -46.6, -41.9, -44.7], nylon: [-32.4, -48.4, -37, -37.1],
+  organ: [-31.8, -46.1, -35.8, -31.8], strings: [-36.7, -44.5, -39.1, -37.7], dist: [-30.5, -39.2, -33.3, -31.7],
+  bell: [-28.6, -43, -32.8, -33], pulse25: [-30.1, -38.5, -32.9, -30.3], synbass: [-27.9, -34.8, -30.6, -29.9],
+  finger: [-18.5, -30.8, -21.5, -22.4], slap: [-25.1, -33.9, -28.8, -30.3], organbass: [-18.8, -30.6, -21.6, -18.9],
+  piano: [-29.1, -41.5, -32.3, -31.8], harp: [-29, -44.4, -33.3, -32.3], guitar: [-29.1, -43.2, -32.9, -32.8],
+  wah: [-32.8, -40.3, -35.5, -38.1], tres: [-29, -42.7, -31.6, -34.1], bouzouki: [-33.8, -42.7, -35.4, -38.2],
+  banjo: [-29, -41.2, -31.3, -34.4], pizz: [-29.6, -37, -32.3, -35.1], steel: [-28.9, -41.7, -31.8, -32.9],
+  kalimba: [-29, -42.5, -33.5, -33.4], glock: [-29, -44.1, -33.3, -32.2], trumpet: [-29, -36.2, -31.6, -29.1],
+  mute: [-29, -37, -32, -29.2], sax: [-29, -38.7, -31, -29.2], clarinet: [-29, -40.1, -32.2, -29.2],
+  oboe: [-29, -38.4, -30.4, -29.1], whistle: [-28.9, -45.8, -33.8, -29], pipes: [-29, -36.6, -29.6, -29.1],
+  accordion: [-28.9, -38.5, -31.4, -29.5], cello: [-25.9, -33, -28.5, -26.1], b3: [-33.4, -43.1, -35.3, -33.4],
+  choir: [-32.1, -42, -34.4, -33], supersaw: [-29, -36.4, -32, -30.2], pwm: [-29.1, -37.9, -32.4, -30],
+  sync: [-29, -35.7, -30.2, -29.1], glass: [-29, -44.9, -33.5, -29.2], warmpad: [-30.5, -43.1, -35.5, -32.6],
+  distlead: [-30.9, -39.4, -33.6, -31.7], chiptri: [-29, -45.3, -33.8, -29.1], pulse12: [-29, -35.8, -30.5, -29.1],
+  upright: [-19.6, -32.5, -22.8, -23.7], pickbass: [-22.4, -32.5, -24, -27.1], reese: [-25.7, -32.9, -28.5, -26],
+  moog: [-24.9, -32.4, -28.2, -28.2], acid: [-24.1, -32.5, -28, -27.4], tribass: [-17.6, -33, -22, -17.6],
 };
 export const DRIVE = 0.5;       // level into the distortion bus (the old dist patch's lvl): it sets the amount of drive, not the loudness
 // which voice answers when a rune of this element fires
@@ -308,6 +393,7 @@ export class Synth {
     if (lp !== undefined) {
       const fl = c.createBiquadFilter(); C.nodes++;
       if (typeof lp === 'number') fl.frequency.value = lp; else { fl.frequency.value = lp[0]; fl.frequency.setValueAtTime(lp[0], t); fl.frequency.setTargetAtTime(lp[1], t, lp[2] / 3); }
+      if (P.q) fl.Q.value = P.q;                                     // a resonant sweep: the wah, the acid bass
       fl.connect(head); head = fl;
     }
     if (hp !== undefined) { const fh = c.createBiquadFilter(); C.nodes++; fh.type = 'highpass'; fh.frequency.value = hp; fh.connect(head); head = fh; }

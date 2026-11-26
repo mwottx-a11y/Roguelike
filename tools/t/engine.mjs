@@ -1,11 +1,14 @@
 // blend.js, mixer.js and audio.js: the allocator's rules, the DJ's transitions, and the whole engine driven
 // step by step on the fake AudioContext (budgets, clean scheduling, the hold loop).
 import { FakeAudioContext, lintSources, lintEnvelopes, lintSchedule, lintGraph, maxInWindow, liveAt, valueAt } from '../fakectx.mjs';
-import { Song, genreMix } from '../../src/music.js';
+import { Song, genreMix, accentLevels, accentMul } from '../../src/music.js';
 import { GENRES } from '../../src/genres/index.js';
-import { seats, allocate, layersOf, renderBar, HYBRIDS, ALL_STYLES, mixForStyle } from '../../src/blend.js';
+import { seats, allocate, layersOf, renderBar, HYBRIDS, ALL_STYLES, mixForStyle, tempoOf } from '../../src/blend.js';
 import { Mixer, conduct, tierOf, DROP_HOLD } from '../../src/mixer.js';
-import { Audio } from '../../src/audio.js';
+import { Audio, RUNE_VOICE, FUSION_VOICE, MOD_HIT } from '../../src/audio.js';
+import { PATCH, LOUD } from '../../src/synth.js';
+import { RUNES } from '../../src/data.js';
+import { Run, STEP_Q } from '../../src/game.js';
 
 const IDS = Object.keys(GENRES), METERS = [[3, 4], [4, 4], [5, 4], [6, 8]];
 const seeded = (s = 7) => () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -112,11 +115,11 @@ export default async function (t) {
     const ctx = new FakeAudioContext(), au = new Audio({ music: true, sfx: true, rand: seeded(o.seed || 5) });
     au.init(ctx); ctx.markPersistent(); au.setMix(weights, { first: Object.keys(weights)[0] }); au.newSong(o.seed || 5, { intro: !!o.intro });
     const dur = (unit === 8 ? 0.21 : 0.42) / (o.drop ? 2 : 1), steps = o.steps || beats * 10; let now = 0.1, kills = 0;
-    const def = { elem: 'fire', type: 'spell' };
+    const DEFS = Object.keys(RUNES).map(id => ({ id, ...RUNES[id] }));   // every skill answers, in turn: every voice and figure is exercised
     for (let i = 0; i < steps; i++) {
       ctx.currentTime = now + (o.jitter ? (seeded(i + 3)() - 0.5) * 0.03 : 0);
       if (o.swapAt === i) au.setMix(o.swapTo, {});
-      au.step({ beat: i % beats, beats, unit, dur, def: i % 2 ? def : null, slot: i % beats, lvl: 3, drop: !!o.drop && i >= beats * 2, boss: !!o.boss && i >= beats * 3, ready: false, sig: { prog: i / steps, kills: (kills += 2), bossHp: 0.5 } });
+      au.step({ beat: i % beats, beats, unit, dur, def: i % 2 ? DEFS[(i >> 1) % DEFS.length] : null, slot: i % beats, lvl: 3, drop: !!o.drop && i >= beats * 2, boss: !!o.boss && i >= beats * 3, ready: false, sig: { prog: i / steps, kills: (kills += 2), bossHp: 0.5 } });
       now += dur;
     }
     ctx.currentTime = now;
@@ -205,4 +208,68 @@ export default async function (t) {
   { const au = new Audio({ music: false, sfx: true, rand: seeded(5) }), ctx = new FakeAudioContext(); au.init(ctx); ctx.markPersistent();   // muted: the DJ still keeps the books
     for (let i = 0; i < 40; i++) au.step({ beat: i % 4, beats: 4, unit: 4, dur: 0.42 });
     t.eq(au.mixer.bars, 10, 'music off: the mixer still counts bars'); t.eq(ctx.oscStarts.length + ctx.bufStarts.length, 0, 'music off: nothing sounds'); }
+
+  t.section('the wider band: a song draws its players, keeps the calibrated balance, and swings in its own way');
+  { // every genre brings different players to different songs, and the swapped player is levelled to the reference
+    let differ = 0, gains = [];
+    for (const g of IDS) { const seen = new Set(); for (let sd = 1; sd <= 30; sd++) { const so = new Song(sd, [[g, 1]]), b = so.band(g); seen.add(b.lead[0] + b.bass + b.comp + b.color); } if (seen.size >= 6) differ++; }
+    t.eq(differ, IDS.length, 'every genre fields at least six different line-ups over 30 songs');
+    for (const g of IDS) for (const part of ['bass', 'comp', 'color']) for (const P of GENRES[g].band[part]) { const k = { bass: 1, comp: 2, color: 0 }[part], R = GENRES[g].inst[part]; gains.push(Math.pow(10, (LOUD[R][k] - LOUD[P][k]) / 20)); }
+    t.report('band gain range over every pool entry', Math.min(...gains).toFixed(2) + ' .. ' + Math.max(...gains).toFixed(2));
+    t.ok(gains.every(x => x >= 0.3 && x <= 3), 'every swap is within the 0.3..3 gain the engine allows (no player needs more)');
+  }
+  { // swing: jazz swings its skip notes in 4/4 and in 6/8; funk leans on its sixteenths; metal is straight
+    const onsets = (weights, beats, unit, seed) => {
+      const ctx = new FakeAudioContext(), au = new Audio({ music: true, sfx: true, rand: seeded(3) }); au.init(ctx); ctx.markPersistent(); au.setMix(weights, { first: Object.keys(weights)[0] }); au.newSong(seed);
+      const hits = [], drum = au.syn.drum.bind(au.syn); let t0 = 0, bd = 0;
+      const bar = au.mixer.bar.bind(au.mixer); au.mixer.bar = m => { const sc = bar(m); sc.maxP = { kit: 3, tops: 3, bass: 3, comp: 3, color: 3, lead: 3 }; return sc; };   // full energy: every sixteenth plays
+      au.syn.drum = (out, kit, name, at, v) => { hits.push({ name, x: (at - t0) / bd }); return drum(out, kit, name, at, v); };
+      const dur = unit === 8 ? 0.21 : 0.42; let now = 1;
+      for (let i = 0; i < beats * 6; i++) { ctx.currentTime = now; t0 = now + 0.03; bd = dur; au.step({ beat: i % beats, beats, unit, dur }); now += dur; }
+      return { hits, feel: au.scene.feel, feelG: au.scene.feelG };
+    };
+    for (const [beats, unit] of [[4, 4], [6, 8]]) {
+      let late = 0, n = 0, feel = null;
+      for (const sd of [3, 4, 5, 6]) { const r = onsets({ frost: 6 }, beats, unit, sd); feel = r.feel; for (const h of r.hits) if (h.name === 'ride' && h.x > 0.05) { n++; if (h.x > 0.58 && h.x < 0.7) late++; } }
+      t.ok(n > 0 && late === n, `jazz ${beats}/${unit}: every ride skip note is swung late (${late}/${n} between 0.58 and 0.70 of the beat)`);
+    }
+    let sw16 = 0, n16 = 0; for (const sd of [3, 4, 5]) for (const h of onsets({ volt: 6 }, 4, 4, sd).hits) { const q = h.x % 0.5; if (h.name === 'hat' && q > 0.2 && q < 0.35) { n16++; if (q > 0.27) sw16++; } }
+    t.ok(n16 > 0 && sw16 === n16, `funk 4/4: its sixteenth hats land late (${sw16}/${n16})`);
+    let off = 0; for (const h of onsets({ fire: 6 }, 4, 4, 3).hits) { const q = (h.x % 0.25 + 0.25) % 0.25; if (q > 1e-6 && q < 0.25 - 1e-6) off++; }
+    t.eq(off, 0, 'metal 4/4: every hit on the straight sixteenth grid');
+  }
+  { // per-skill voices: every spell has its own voice, every modifier a hit, every patch exists
+    const spells = Object.keys(RUNES).filter(id => RUNES[id].type === 'spell' && !RUNES[id].fusion), mods = Object.keys(RUNES).filter(id => RUNES[id].type === 'mod');
+    t.ok(spells.every(id => RUNE_VOICE[id] && PATCH[RUNE_VOICE[id][0]]), 'every spell has a voice, and it is a real patch');
+    t.ok(new Set(spells.map(id => RUNE_VOICE[id].join())).size === spells.length, 'no two spells share voice and figure');
+    for (const el of new Set(spells.map(id => RUNES[id].elem))) { const v = spells.filter(id => RUNES[id].elem === el).map(id => RUNE_VOICE[id][0]); t.ok(new Set(v).size === v.length, `${el}: every spell of the class has its own instrument`); }
+    t.ok(mods.every(id => MOD_HIT[id] && MOD_HIT[id].length >= 1), 'every modifier has a hit');
+    t.ok(Object.values(FUSION_VOICE).every(p => PATCH[p]), 'every fusion voice is a real patch');
+  }
+  { // accents: the downbeat answers loudest and a weak beat softest; damage averages 1 over a full wheel
+    const ctx = new FakeAudioContext(), au = new Audio({ music: true, sfx: true, rand: seeded(3) }); au.init(ctx); ctx.markPersistent(); au.setMix({ fire: 5 }, { first: 'fire' }); au.newSong(9);
+    const vel = [], note = au.syn.note.bind(au.syn); au.syn.note = (r, ev, at, bd, g, inst) => { if (inst === 'brass') vel.push(ev.v); return note(r, ev, at, bd, g, inst); };
+    let now = 1; for (let i = 0; i < 8; i++) { ctx.currentTime = now; au.step({ beat: i % 4, beats: 4, unit: 4, dur: 0.42, def: { id: 'fireball', ...RUNES.fireball }, slot: i % 4, lvl: 3 }); now += 0.42; }
+    t.ok(vel.length === 8 && vel[0] > vel[2] && vel[2] > vel[1] && Math.abs(vel[1] - vel[3]) < 1e-9, `fireball answers by accent: downbeat ${vel[0].toFixed(2)} > beat 3 ${vel[2].toFixed(2)} > beats 2 and 4 ${vel[1].toFixed(2)}`);
+    for (const [b, u] of [[1, 4], [2, 4], [3, 4], [4, 4], [5, 4], [6, 8], [5, 8], [4, 8]]) { const m = accentMul(b, u); t.near(m.reduce((x, y) => x + y, 0) / b, 1, 1e-9, `${b}/${u}: accents average 1`); t.ok(m[0] === Math.max(...m) && (b === 1 || m[0] > 1.08), `${b}/${u}: the downbeat is the strongest (x${m[0].toFixed(3)})`); }
+    t.eq(accentLevels(6, 8).join(''), '200100', '6/8: downbeat, then the second group head');
+    const r = new Run({ char: 'cantor', volume: 0, metaLevels: {}, unlocked: [], skin: 0 }); r.passives.slot = 1; r.recalc();
+    r.wheel[0] = { id: 'bolt', lvl: 1 }; r.wheel[1] = { id: 'grace', lvl: 1 }; r.wheel[2] = { id: 'nova', lvl: 1 }; r.wheel[3] = { id: 'chain', lvl: 1 }; r.wheelChanged();
+    t.eq(r.slotAccents().join(','), '2,-1,0,0', 'a Grace Note takes no beat: 4 slots with one grace play 3/4, and the slot after it is beat two');
+  }
+  { // tempo: the strongest class sets it; it glides; damage per second does not depend on it
+    t.eq(tempoOf(genreMix({ fire: 5 })), GENRES.metal.tempo, 'a pure wheel runs at its genre tempo');
+    const mid = tempoOf(genreMix({ fire: 5, frost: 3 })); t.ok(mid < GENRES.metal.tempo && mid > (GENRES.metal.tempo + GENRES.jazz.tempo) / 2, `metal 5 + jazz 3: between the two, nearer metal (${mid.toFixed(3)})`);
+    const dps = {};
+    for (const [lbl, id] of [['metal', 'fireball'], ['jazz', 'nova'], ['funk', 'chain'], ['chip rock', 'blades']]) {
+      const r = new Run({ char: 'cantor', volume: 0, metaLevels: {}, unlocked: [], skin: 0 }); r.wheel[0] = { id, lvl: 3 }; r.wheel[1] = r.wheel[2] = null; r.wheelChanged(); r.gTempo = r.tTarget;
+      let hits = 0; const cast = r.cast.bind(r); r.cast = (cid, lv, c) => { hits += c.dmg; }; r.shoot = () => {};
+      const T = 30; let time = 0; r.stepT = 0; while (time < T) { time += 1 / 60; r.stepT -= r.stepRate(1 / 60); while (r.stepT <= 0) { r.stepT += r.stepLen(); r.fireStep(); } }
+      dps[lbl] = { per: hits / T, bpm: r.bpm() }; void cast;
+    }
+    const v = Object.values(dps).map(x => x.per), lo = Math.min(...v), hi = Math.max(...v);
+    t.report('damage per second of one level-3 spell at its genre tempo (cast multiplier units)', Object.entries(dps).map(([k, x]) => `${k} ${x.per.toFixed(3)} @${x.bpm}`).join(', '));
+    t.ok(hi / lo < 1.03, `damage per second is the same whatever the tempo (spread ${(100 * (hi / lo - 1)).toFixed(1)}%)`);
+    t.ok(new Set(Object.values(dps).map(x => x.bpm)).size === 4, 'and the four wheels run at four different tempos');
+  }
 }

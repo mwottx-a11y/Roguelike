@@ -5,10 +5,15 @@ const FIGS = [[0, 1, 2, 1], [0, 2, 1, 2], [0, 1, 2, 3], [2, 1, 0, 1], [0, 2, 3, 
 const WALKS = [[0, 1, 2, 1], [0, 2, 1, 2], [0, 1, 2, 3], [0, 2, 4, 2]];                              // scale steps above the root
 export default {
   id: 'baroque', name: 'Baroque', elem: 'arcane',
-  modes: ['harmonic'],
+  modes: ['harmonic', 'harmonic', 'major', 'aeolian'],
   hook: { kit: 0.7, tops: 0.7, bass: 1.5, comp: 2.0, lead: 2.0 },
-  swing: 0.5, pump: 0, drumKit: 'court', fillVoice: 'timp',
+  pump: 0, drumKit: 'court', fillVoice: 'timp',
   inst: { lead: ['flute', 'harpsi'], bass: 'organbass', comp: 'harpsi', color: 'organ' },
+  // a song draws its players from these pools (music.js Song.band); inst above stays the reference the
+  // levels were calibrated with, and audio.js scales a swapped player to its loudness (synth.js LOUD)
+  band: { lead: [['flute', 'harpsi'], ['oboe', 'harpsi'], ['fiddle', 'harpsi'], ['trumpet', 'organ'], ['harpsi', 'flute'], ['clarinet', 'strings']], bass: ['organbass', 'cello', 'organbass'], comp: ['harpsi', 'organ', 'strings', 'harp'], color: ['organ', 'strings', 'glock', 'choir'] },
+  feel: [{ s8: 0.5, s16: 0.5 }, { s8: 0.5, s16: 0.5 }, { s8: 0.56, s16: 0.5 }],   // s8 swings the eighths (the sixteenths in /8), s16 the sixteenths; a song picks one
+  tempo: 1.0,   // wheel speed when this genre leads the band (blend.js tempoOf)
   dialect: { fill: 0.9, thin: 0, push: 0, art: 0.9, penta: false, orn: ['trill', 'mordent'] },
   spice: 'organ pad',
   kit(c) {                                       // timpani on the bar head, a crescendo roll into the next phrase

@@ -79,7 +79,7 @@ export class Mixer {
     } else { this.air = want; this.pend = null; }
     const sec = this.idx >= 8 && this.idx < 12 ? 'B' : 'A', rep = this.idx >> 2, pos = this.idx & 3;
     // who came and who went (hats, chords and colour only: the tune is traded by design, kit and bass land clean)
-    const air = this.air, soft = T => layersOf(T, rep).filter(l => l.part !== 'kit' && l.part !== 'bass' && l.part !== 'lead');
+    const air = this.air, soft = T => layersOf(T, rep, this.song).filter(l => l.part !== 'kit' && l.part !== 'bass' && l.part !== 'lead');
     if (state !== 'cut' && !sameBand(prev, air)) {
       const was = soft(prev), is = soft(air), key = l => l.g + ':' + l.part;
       const inK = is.filter(l => !was.some(w => key(w) === key(l))).map(key);
@@ -95,7 +95,7 @@ export class Mixer {
     const up = rep === 3 || m.drop ? 1 : 0, down = sec === 'B' && !m.drop ? 1 : 0, lv = d => Math.max(1, Math.min(3, level + d));
     const cap = tier === 2 ? 3 : tier === 1 ? 2 : 1;
     const maxP = { kit: Math.min(cap, lv(up - down)), tops: Math.min(cap, lv(up)), bass: Math.min(cap, lv(up)), comp: Math.min(cap, lv(up - down)), color: Math.min(cap, lv(up)), lead: cap };
-    let layers = layersOf(air, rep);
+    let layers = layersOf(air, rep, this.song);
     if (lv(up) < 2) layers = layers.filter(l => l.part !== 'color');     // colour only from level 2
     if (lv(up) < 3 && !m.drop) layers = layers.filter(l => !l.dbl);      // the octave double is for the full band
     let intro = 0;
@@ -106,7 +106,7 @@ export class Mixer {
     if (air.style.id === this.styleId) this.styleBars++; else { this.styleId = air.style.id; this.styleBars = 1; }
     this.onAir = layers.map(l => l.g + ':' + l.part);
     return { idx: this.idx, pos, rep, sec, table: air, layers, leave, entering, enterBar, state, level, maxP, tier, bd,
-      swing: air.swing, pump: m.drop ? Math.max(0.5, air.pump) : air.pump, noBass, roll, rollKit, fx, toast, drop: !!m.drop, boss: this.boss, intro };
+      feelG: air.feelG, pump: m.drop ? Math.max(0.5, air.pump) : air.pump, noBass, roll, rollKit, fx, toast, drop: !!m.drop, boss: this.boss, intro };
   }
 
   // what the HUD shows

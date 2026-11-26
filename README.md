@@ -67,7 +67,8 @@ Slots come from the Extra Slot tome, the Bigger Wheel upgrade, and the character
 
 **Music.** Every stage gets a new song, and every genre plays that same song.
 
-- `src/music.js` composes it from a seed: key, mode, a 16-bar AABA chord plan with open and closed
+- `src/music.js` composes it from a seed: key (never the key of either of the last two songs), mode
+  (each genre has three or four), a 16-bar AABA chord plan with open and closed
   cadences, one clave, and (`src/theme.js`) one tune with a real hook: two short figures stated,
   restated and answered, a held note and a breath at the end of each phrase, and a single highest note
   that arrives once, in the bridge, climbed into and held. The tune is the same in every meter and
@@ -77,6 +78,10 @@ Slots come from the Extra Slot tome, the Bigger Wheel upgrade, and the character
   for baroque, long gliding notes for synthwave, clipped stabs for funk, and so on). Four dialects also
   have a device of their own (`LEAD_DEV` in `music.js`): latin locks to the clave, jazz lays back and
   falls off held notes, metal re-strikes them on the pulse, funk doubles a held first note.
+  Each pack also has pools of players (`band`): every song draws its own lead pair, bass, chords and
+  colour from them (jazz might be vibes, upright and Rhodes one stage, tenor sax, upright and organ the
+  next), and one of the pack's feels (`feel`): jazz swings its eighths in 4/4 and its sixteenths in 6/8,
+  funk leans on its sixteenths, celtic is a reel or a hornpipe, metal and chip rock are dead straight.
 - `src/blend.js` decides who plays what. Each class on the wheel is a deck; its share of the wheel times
   how much each stem matters to its genre is its bid. One kit and one bass, ever; hats and chords are
   layered at equal power; the tune is traded phrase by phrase; the smallest class adds its colour.
@@ -88,13 +93,28 @@ Slots come from the Extra Slot tome, the Bigger Wheel upgrade, and the character
   out and the last A is the full band. During a DROP the band holds its tempo and the wheel plays
   double time over it (`DROP_HOLD` in `mixer.js` switches back to the old doubling); the floor is a
   kick on every beat in /4 and on the group heads in /8.
-- `src/synth.js` makes the sound and `src/audio.js` runs the desk and the clock. The music keeps
+- `src/synth.js` makes the sound: 57 patches (pianos, guitars, reeds, brass, pipes, steel pan, choirs,
+  supersaws, acid and Reese basses ...) and eight drum kits. `node tools/patchcal.mjs` measures every
+  patch in three roles (`LOUD`), and a song that swaps a player keeps the band's calibrated balance.
+- `src/audio.js` runs the desk and the clock. The music keeps
   looping, muffled and on the beat, behind every menu instead of stopping; the stage-clear chord rings
   in the open before the relic appears.
 
 **Your spells pick the band.** Arcane = baroque, Fire = metal, Frost = jazz, Volt = funk,
 Void = synthwave, Nature = celtic, Steel = chip rock, modifiers = latin. Runes are weighted by level;
-a fused rune counts for the classes of both parents. The style on air is shown above the wheel, draft
+a fused rune counts for the classes of both parents.
+
+**...and the tempo.** Each genre has its own pace (funk 123 BPM, synthwave 129, jazz 131, baroque 143,
+latin 149, celtic 154, chip rock 160, metal 164); the wheel runs at the seated classes' tempos weighted
+by share squared, so the strongest class leads and a strong second pulls it its way, and it glides
+there beat by beat. Spells hit lighter on a fast wheel and heavier on a slow one in the same proportion,
+so damage per second does not depend on the genre: it is a feel, not a power.
+
+**Accents.** The meter has strong and weak beats: the downbeat (a gold bar under the wheel), the other
+group heads (a short bar) and the rest. A spell on the downbeat hits about 12% harder, on a weak beat
+about 6% softer, and a full wheel averages exactly 1. Every skill answers the band in its own voice and
+figure (Fireball a brass hit, Chain Spark a square-wave arpeggio, Bass Wave a low pick bass, each
+modifier its own hand drum), louder on strong beats, so the order of the wheel is something you hear. The style on air is shown above the wheel, draft
 cards say `MIX > ...` when a pick would change it (`VARIES BY SLOT` when a new rune on a full wheel
 gives a different style depending on what it replaces), and every style you play for 8 bars joins the
 collection (menu, RUNES, SHOW STYLES), where found styles can be put on as menu music.

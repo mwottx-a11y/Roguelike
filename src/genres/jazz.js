@@ -3,10 +3,15 @@
 import { stem, fin, at, fit, walk, steps, approach, ninth, tones, clear, chord, put } from './_lib.js';
 export default {
   id: 'jazz', name: 'Jazz', elem: 'frost',
-  modes: ['dorian', 'major'],
+  modes: ['dorian', 'major', 'mixolydian'],
   hook: { kit: 1.0, tops: 2.0, bass: 2.2, comp: 1.6, lead: 1.6 },
-  swing: 2 / 3, pump: 0, drumKit: 'brush', fillVoice: 'snare',
+  pump: 0, drumKit: 'brush', fillVoice: 'snare',
   inst: { lead: ['vibes', 'epiano'], bass: 'finger', comp: 'epiano', color: 'vibes' },
+  // a song draws its players from these pools (music.js Song.band); inst above stays the reference the
+  // levels were calibrated with, and audio.js scales a swapped player to its loudness (synth.js LOUD)
+  band: { lead: [['vibes', 'epiano'], ['sax', 'piano'], ['mute', 'vibes'], ['clarinet', 'vibes'], ['guitar', 'piano'], ['flute', 'vibes']], bass: ['upright', 'finger', 'upright'], comp: ['epiano', 'piano', 'guitar', 'b3'], color: ['vibes', 'guitar', 'mute', 'b3'] },
+  feel: [{ s8: 2 / 3, s16: 0.5 }, { s8: 0.62, s16: 0.5 }],   // s8 swings the eighths (the sixteenths in /8), s16 the sixteenths; a song picks one
+  tempo: 0.92,   // wheel speed when this genre leads the band (blend.js tempoOf)
   dialect: { fill: 0.5, thin: 0, push: 0.35, art: 0.8, penta: false, orn: [] },
   spice: 'vibes',
   kit(c) {                                       // feathered kick on the group heads, snare drops on the clave
@@ -23,6 +28,8 @@ export default {
       ev[i].push({ o: 0, n: 'ride', d: 0, v: c.isAcc(i) ? 0.8 : 0.6, p: 1 });
       if (back) ev[i].push({ o: 0, n: 'pedal', d: 0, v: 0.6, p: 1 });
       if (c.unit === 4 && back) ev[i].push({ o: 0.5, n: 'ride', d: 0, v: 0.45, p: 2 });
+      // in /8 the skip note leads into each group head ("ding ding ding-ga"), and the swing puts it late
+      if (c.unit === 8 && c.beats > 1 && (c.isAcc((i + 1) % c.beats)) && !back) ev[i].push({ o: 0.5, n: 'ride', d: 0, v: 0.45, p: 2 });
     }
     return fin(c, ev);
   },

@@ -51,12 +51,12 @@ export default async function (t) {
     t.ok(a.frame(16, 4, 4) === f && a.frame(-16, 4, 4) === f, 'frame index wraps at 16 and is cached');
     const st = a.stem(0, 4, 4, 'jazz', 'lead');
     t.ok(a.stem(0, 4, 4, 'jazz', 'lead') === st && Object.isFrozen(st) && Object.isFrozen(st[0]) && Object.isFrozen(st[0][0]), 'stems are cached and frozen');
-    t.ok(flat(st).every(e => e.i === GENRES.jazz.inst.lead[0]), 'the lead patch defaults to pack.inst.lead[0]');
+    t.ok(flat(st).every(e => e.i === a.band('jazz').lead[0]) && GENRES.jazz.band.lead.some(l => l[0] === a.band('jazz').lead[0]), 'the lead patch is this song\'s jazz lead, drawn from the pack\'s pool');
     const w = a.writes; a.warm(1, 4, 4, [{ g: 'funk', part: 'kit' }, { g: 'jazz', part: 'bass' }, ['metal', 'comp']]);
     t.eq(a.writes, w + 3, 'warm() pre-writes the stems it is given');
     const n0 = a.writes; a.stem(1, 4, 4, 'funk', 'kit'); t.eq(a.writes, n0, 'a warmed stem is not written again');
-    const c1 = new Song(5, [['latin', 1]], { prevKey: 3 }); t.ok([7, 5, 2, 0].includes((c1.keyPc - 3 + 12) % 12), 'prevKey: the next key is +7, +5, +2 or the same');
-    let keys = new Set(); for (let s = 0; s < 40; s++) keys.add((new Song(s, [['latin', 1]], { prevKey: 3 }).keyPc - 3 + 12) % 12); t.eq(keys.size, 4, 'prevKey: all four relations occur');
+    let keys = new Set(), clash = 0; for (let s = 0; s < 200; s++) { const k = new Song(s, [['latin', 1]], { prevKey: 3, avoid: [3, 8] }).keyPc; if (k === 3 || k === 8) clash++; keys.add(k); }
+    t.eq(clash, 0, 'the new key is never the previous key nor one it was told to avoid'); t.eq(keys.size, 10, 'and every other key occurs');
   }
 
   // ------------------------------------------------------------------ harmony plan

@@ -118,7 +118,8 @@ export function allocate(st, prev, opt = {}) {
   const primary = Object.keys(lvl.tops)[0], dev = row ? row.dev : [];
   let pump = GENRES[own.kit].pump || 0; if (dev.some(d => d[0] === 'pump')) pump = Math.max(0.35, pump);
   const name = hybrid ? row.name + (guest ? ' feat. ' + GENRES[guest].name : '') : GENRES[a].name + (b ? ' with ' + GENRES[own.color].spice : '');
-  return { seats: ids, share, own, lvl, lead, swing: GENRES[primary].swing || 0.5, pump, hybrid, dev, swap: row ? row.swap : null,
+  // feelG: the genre whose hats lead sets the band's feel (its song's swing; see Song.band)
+  return { seats: ids, share, own, lvl, lead, feelG: primary, pump, hybrid, dev, swap: row ? row.swap : null,
     style: { id: hybrid || a, name, a, b, guest, x } };
 }
 export const styleOf = table => table.style;
@@ -128,15 +129,24 @@ export function sameBand(p, q) {
     && Object.keys(p.lvl.tops).join() === Object.keys(q.lvl.tops).join() && Object.keys(p.lvl.comp).join() === Object.keys(q.lvl.comp).join();
 }
 
-// The layers of a bar. rep = which phrase of the AABA form (0..3).
-export function layersOf(T, rep) {
+// The wheel's tempo: the seated genres' tempos, weighted by share squared, so the strongest class sets the pace
+// and a strong second pulls it towards its own, as a DJ meets two records in the middle. mix = genreMix output.
+export function tempoOf(mix) {
+  let w = 0, t = 0; for (const s of seats(mix, null)) { const k = s.share * s.share; w += k; t += k * (GENRES[s.g].tempo || 1); }
+  return w > 0 ? t / w : 1;
+}
+
+// The layers of a bar. rep = which phrase of the AABA form (0..3). song (optional) supplies this song's players
+// (Song.band); without one the packs' reference instruments are used.
+const leadInst = (song, g, i) => (song ? song.band(g) : GENRES[g].inst).lead[i];
+export function layersOf(T, rep, song) {
   const L = [{ g: T.own.kit, part: 'kit', lvl: 1 }, { g: T.own.bass, part: 'bass', lvl: 1 }];
-  const ld = T.lead[rep & 3], pk = GENRES[ld.g];
-  L.push({ g: ld.g, part: 'lead', lvl: 1, inst: pk.inst.lead[ld.alt ? 1 : 0] });
+  const ld = T.lead[rep & 3];
+  L.push({ g: ld.g, part: 'lead', lvl: 1, inst: leadInst(song, ld.g, ld.alt ? 1 : 0), ig: ld.g, ii: ld.alt ? 1 : 0 });
   let k = 0; for (const g in T.lvl.comp) L.push({ g, part: 'comp', lvl: T.lvl.comp[g], onlyP: k++ ? 1 : 3 });   // the weaker layer plays its core only
   k = 0; for (const g in T.lvl.tops) L.push({ g, part: 'tops', lvl: T.lvl.tops[g], onlyP: k++ ? 1 : 3 });
   L.push({ g: T.own.color, part: 'color', lvl: T.lvl.color });
-  if (ld.dbl) L.push({ g: ld.g, part: 'lead', lvl: 0.5, inst: GENRES[ld.dbl].inst.lead[ld.dbl === ld.g ? 1 : 0], oct: -12, dbl: 1 });
+  if (ld.dbl) { const ii = ld.dbl === ld.g ? 1 : 0; L.push({ g: ld.g, part: 'lead', lvl: 0.5, inst: leadInst(song, ld.dbl, ii), ig: ld.dbl, ii, oct: -12, dbl: 1 }); }
   return L;
 }
 
@@ -183,8 +193,8 @@ export const DEVICES = {
     return out;
   },
   // a harmony voice under the tune: the nearest chord tone a third to a sixth below
-  thirds(ev, f, L, T) {
-    const partner = T.style.a === L.g ? T.style.b : T.style.a, inst = GENRES[partner || L.g].inst.lead[0];
+  thirds(ev, f, L, T, song) {
+    const partner = T.style.a === L.g ? T.style.b : T.style.a, inst = leadInst(song, partner || L.g, 0);
     for (let b = 0; b < ev.length; b++) for (const e of ev[b].slice()) {
       if (typeof e.n !== 'number' || e.d < 0.5 || e.echo) continue;
       for (let k = 3; k <= 9; k++) if (f.chord.pcs.includes((((e.n - k - f.tonic) % 12) + 12) % 12)) { ev[b].push({ o: e.o, n: e.n - k, d: e.d, v: e.v * 0.6, p: 3, i: inst }); break; }
@@ -237,7 +247,7 @@ export function layerEvents(song, T, L, idx, beats, unit) {
 // A whole mixed bar as one event list (for tests and tools): events[beat] = [{ ...ev, part, g }]
 export function renderBar(song, T, idx, beats, unit) {
   const f = song.frame(idx, beats, unit), events = Array.from({ length: beats }, () => []);
-  for (const L of layersOf(T, f.rep)) {
+  for (const L of layersOf(T, f.rep, song)) {
     const ev = layerEvents(song, T, L, idx, beats, unit), maxP = L.onlyP == null ? 3 : L.onlyP;
     for (let b = 0; b < beats; b++) for (const e of ev[b]) if (e.p == null || e.p <= maxP || e.s) events[b].push({ ...e, n: L.oct && typeof e.n === 'number' ? e.n + L.oct : e.n, part: L.part, g: L.g, dbl: L.dbl });
   }

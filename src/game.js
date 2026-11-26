@@ -1,5 +1,7 @@
 // HEXBEAT — run simulation. Pure logic: no DOM, no rendering. The renderer reads our arrays each frame.
 import { GUESTS, AFFIXES, RUNES, PASSIVES, RELICS, RELIC_IDS, PACT_IDS, CHARS, META, ENEMIES, BIOMES, MUTATORS, ELEM, MAX_RUNE_LVL, fusionOf, FUSIONS } from './data.js';
+import { genreMix, accentMul, accentLevels } from './music.js';
+import { tempoOf } from './blend.js';
 
 const TAU = Math.PI * 2;
 const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
@@ -109,6 +111,11 @@ export class Run {
     this.meter = meter;
     // the band follows the wheel: each spell class brings its genre, weighted by rune level
     const mx = this.mixOf(this.wheel); this.audio.setMix(mx.w, { first: mx.first });
+    // ...and sets the pace: the genres' tempos, led by the strongest (blend.js tempoOf). The wheel glides there
+    // beat by beat (fireStep), and spells hit lighter or heavier in proportion, so a genre is a feel, not a power.
+    this.tTarget = tempoOf(genreMix(mx.w)); if (!(this.gTempo > 0)) this.gTempo = this.tTarget;
+    // the meter's accents: a spell on the downbeat hits harder, one on a weak beat a little softer (music.js)
+    this.acc = accentMul(this.beats, n >= 6 ? 8 : 4);
   }
   // Class weights of a wheel, for the band: a spell counts its level, a modifier 0.6 of it, and a fused rune 8
   // shared between the classes of its two parents and itself (so fusing two classes keeps both genres playing).
@@ -133,7 +140,17 @@ export class Run {
     return this.mixOf(wh);
   }
   // how fast the wheel turns right now (the music's tempo follows the same number)
-  stepRate(k = 1) { const s = this.s; return k * s.tempo * (s.blues && this.p.hp < s.maxHp * 0.5 ? 1.15 : 1) * (this.dropT > 0 ? 2 : 1); }
+  stepRate(k = 1) { const s = this.s; return k * s.tempo * (s.blues && this.p.hp < s.maxHp * 0.5 ? 1.15 : 1) * (this.dropT > 0 ? 2 : 1) * (this.gTempo || 1); }
+  // the band's tempo in quarter-note beats per minute (a DROP's double time not counted: the band holds its tempo)
+  bpm() { const s = this.s; return Math.round(60 / STEP_Q * s.tempo * (s.blues && this.p.hp < s.maxHp * 0.5 ? 1.15 : 1) * (this.gTempo || 1)); }
+  // what a spell's damage is multiplied by for the genre tempo: a faster wheel casts more often, so each cast is lighter
+  tComp() { return 1 / (this.gTempo || 1); }
+  // the accent of each slot (2 downbeat, 1 group head, 0 weak; -1 a Grace Note, which takes no beat)
+  slotAccents() {
+    const n = this.size, lv = accentLevels(this.beats, n >= 6 ? 8 : 4), out = []; let b = 0;
+    for (let i = 0; i < n; i++) out.push(this.wheel[i] && this.wheel[i].id === 'grace' ? -1 : lv[b++] | 0);
+    return out;
+  }
   // what the music's conductor may know about the fight (one reused object)
   sig() { const g = this._sig || (this._sig = {}), st = this.stage; g.prog = st.boss || st.bossDone ? 1 : Math.min(1, st.t / st.dur); g.kills = this.kills; g.bossHp = st.boss ? st.boss.hp / st.boss.maxHp : 1; return g; }
   stepLen() { return this.size >= 6 ? STEP_Q / 2 : STEP_Q; }
@@ -286,7 +303,9 @@ export class Run {
     this.fire[i] = 1; this.beat = 1;
     const slot = this.wheel[i];
     const def = slot && RUNES[slot.id];
+    if (this.gTempo !== this.tTarget) { this.gTempo += (this.tTarget - this.gTempo) * 0.25; if (Math.abs(this.tTarget - this.gTempo) < 0.002) this.gTempo = this.tTarget; }   // a tempo change is a short accelerando, not a jump
     if (i === 0) this.mBeat = 0;
+    const am = (slot && slot.id !== 'grace' && this.acc && this.acc[this.mBeat % this.beats]) || 1;   // this beat's accent
     if (slot && slot.id === 'grace') this.audio.grace();
     else { this.audio.step({ beat: this.mBeat % this.beats, beats: this.beats, unit: n >= 6 ? 8 : 4, def, slot: i, lvl: slot ? slot.lvl : 1, drop: this.dropT > 0, boss: !!this.stage.boss, ready: this.drop >= 100 && this.dropT <= 0, sig: this.sig(), dur: this.stepLen() / this.stepRate() }); this.mBeat++; }
     if (i === 0) this.fx.pulse();
@@ -313,14 +332,14 @@ export class Run {
         case 'cresc': break;
         case 'blood': if (this.p.hp > 5) { this.p.hp -= 4; this.fx.burst(this.p.x, this.p.z, 0xff3050, 5, { up: 2 }); } pn.dmg *= 1 + (1.3 + 0.2 * lv + (lv >= 5 ? 0.1 : 0)) * mp; break;
         case 'coda': pn.dmg *= 1 + ([0.35, 0.45, 0.55, 0.65, 0.8][lv - 1]) * mp; this.codaFlip = !this.codaFlip; if (this.codaFlip && this.step !== 0) { this.step = 0; this.loops++; } break;
-        case 'reprise': { let f = null; for (let k = 0; k < n; k++) { const w = this.wheel[k]; if (w && RUNES[w.id].type === 'spell') { f = w; break; } } if (f) this.cast(f.id, f.lvl, { dmg: [0.7, 0.8, 0.9, 1, 1.2][lv - 1] * mp, area: s.area, dur: s.dur, crit: false, critBonus: 0 }); break; }
+        case 'reprise': { let f = null; for (let k = 0; k < n; k++) { const w = this.wheel[k]; if (w && RUNES[w.id].type === 'spell') { f = w; break; } } if (f) this.cast(f.id, f.lvl, { dmg: [0.7, 0.8, 0.9, 1, 1.2][lv - 1] * mp * am * this.tComp(), area: s.area, dur: s.dur, crit: false, critBonus: 0 }); break; }
         case 'transmute': pn.elemX = pick(['fire', 'frost', 'volt', 'void', 'nature']); pn.dmg *= 1 + ([0.25, 0.3, 0.35, 0.4, 0.5][lv - 1]) * mp; break;
         case 'staccato': pn.pop = Math.max(pn.pop, [0.5, 0.65, 0.8, 0.95, 1.3][lv - 1] * mp); break;
         case 'fermata': pn.dur *= 1 + ([0.8, 1, 1.2, 1.4, 1.8][lv - 1]) * mp; break;
       }
       return;
     }
-    const c = { dmg: pn.dmg * (1 + 0.15 * s.resMul * this.res[i]), area: pn.area * s.area, crit: pn.crit, critBonus: pn.critBonus, dur: pn.dur * s.dur, elemX: pn.elemX, pop: pn.pop };
+    const c = { dmg: pn.dmg * (1 + 0.15 * s.resMul * this.res[i]) * am * this.tComp(), area: pn.area * s.area, crit: pn.crit, critBonus: pn.critBonus, dur: pn.dur * s.dur, elemX: pn.elemX, pop: pn.pop };
     if (i === 0 && s.downbeat) { c.dmg *= 1.5; c.crit = true; }
     let rep = pn.rep; const repPow = pn.repPow;
     if (s.twinChance && Math.random() < s.twinChance) rep++;
@@ -330,7 +349,7 @@ export class Run {
     for (let r = 1; r <= rep; r++) this.after(0.11 * r, () => this.cast(slot.id, lv, { ...c, dmg: c.dmg * repPow }));
     this.last = { id: slot.id, lvl: lv, c };
     // Polyrhythm: every 4th beat another spell joins in
-    if (s.poly && ++this.beatN % 4 === 0) { const others = []; for (let k = 0; k < n; k++) { const w = this.wheel[k]; if (k !== i && w && RUNES[w.id].type === 'spell') others.push(w); } if (others.length) { const w = pick(others); this.after(0.06, () => this.cast(w.id, w.lvl, { dmg: 0.6, area: s.area, dur: s.dur, crit: false, critBonus: 0 })); } }
+    if (s.poly && ++this.beatN % 4 === 0) { const others = []; for (let k = 0; k < n; k++) { const w = this.wheel[k]; if (k !== i && w && RUNES[w.id].type === 'spell') others.push(w); } if (others.length) { const w = pick(others); this.after(0.06, () => this.cast(w.id, w.lvl, { dmg: 0.6 * this.tComp(), area: s.area, dur: s.dur, crit: false, critBonus: 0 })); } }
   }
   dropMine(x, z, dmg, r, o) { if (this.mines.length >= 26) this.mines.shift(); this.mines.push({ x, z, t: 0, life: 12, dmg, r, o }); }
   after(t, f) { this.timers.push({ t, f }); }

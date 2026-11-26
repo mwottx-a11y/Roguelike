@@ -31,7 +31,9 @@ export function checkPack(pack, t, opts = {}) {
   ok(Array.isArray(pack.modes) && pack.modes.length > 0 && pack.modes.every(m => MODES[m]), 'modes are known modes');
   ok(pack.hook && ['kit', 'tops', 'bass', 'comp', 'lead'].every(k => pack.hook[k] >= 0.6 && pack.hook[k] <= 2.2), 'hook.{kit,tops,bass,comp,lead} within 0.6..2.2');
   ok(!pack.excl || (pack.excl.take > 0 && pack.excl.take <= 1 && pack.excl.keep > 0 && pack.excl.keep <= pack.excl.take), 'excl = { take, keep } with keep <= take');
-  ok(pack.swing === 0.5 || Math.abs(pack.swing - 2 / 3) < 1e-9, 'swing is 0.5 or 2/3');
+  ok(Array.isArray(pack.feel) && pack.feel.length > 0 && pack.feel.every(f => f.s8 >= 0.5 && f.s8 <= 0.7 && f.s16 >= 0.5 && f.s16 <= 0.62), 'feel = [{ s8 0.5..0.7, s16 0.5..0.62 }, ...]');
+  ok(pack.tempo >= 0.8 && pack.tempo <= 1.2, 'tempo within 0.8..1.2');
+  ok(pack.band && ['lead', 'bass', 'comp', 'color'].every(k => Array.isArray(pack.band[k]) && pack.band[k].length > 0) && pack.band.lead.every(l => Array.isArray(l) && l.length === 2), 'band = { lead: [[a, b], ...], bass: [...], comp: [...], color: [...] }');
   ok(pack.pump >= 0 && pack.pump <= 0.55, 'pump within 0..0.55');
   ok(typeof pack.drumKit === 'string' && DRUMS.has(pack.fillVoice), 'drumKit is a name, fillVoice a drum');
   ok(pack.inst && Array.isArray(pack.inst.lead) && pack.inst.lead.length === 2 && pack.inst.lead.every(x => typeof x === 'string') && ['bass', 'comp', 'color'].every(k => typeof pack.inst[k] === 'string'), 'inst = { lead: [a, b], bass, comp, color }');
@@ -221,7 +223,7 @@ function detect(id, t) {
   const no = (cond, msg, at) => { let f = T.get(msg); if (!f) T.set(msg, f = { n: 0, bad: 0, at: null }); f.n++; if (!cond) { f.bad++; if (!f.at) f.at = at; } };
   const rate = (name, cond) => { const r = R[name] || (R[name] = [0, 0]); r[1]++; if (cond) r[0]++; };
   for (let seed = 1; seed <= 8; seed++) {
-    const song = songFor(seed);
+    const song = songFor(seed), B = song.band(id);   // this song's players: the detectors check the parts are played by them
     for (const [beats, unit] of GAME_METERS) {
       const u4 = unit === 4, N = beats * (u4 ? 2 : 1), pat = {}, same = (key, val, at) => { if (pat[key] === undefined) pat[key] = val; no(pat[key] === val, key + ' is the same in every bar of the song', at); };
       for (let idx = 0; idx < 16; idx++) {
@@ -236,16 +238,16 @@ function detect(id, t) {
           no(only(kit, ['timp']) && kit[0].t === 0 && kit[0].v === (f.pos === 0 ? 0.9 : 0.5), 'kit is a timpani on the bar head (0.9 at phrase heads, 0.5 otherwise), no kick or snare', at);
           if (fill) no(kit.length >= 3, 'a timpani roll in the fill', at);
           no(only(tops, ['tamb']) && backs.every(b => has(tops, 'tamb', b)), 'tambourine on the backbeats', at);
-          no(patch(bass, 'organbass') && f.accents.every(a => bass.some(e => e.t === a && pc(e.n) === rootPc)), 'continuo on organbass with the root on every group head', at);
+          no(patch(bass, B.bass) && f.accents.every(a => bass.some(e => e.t === a && pc(e.n) === rootPc)), 'continuo on organbass with the root on every group head', at);
           rate('baroque bass: onsets per pulse', bass.length / N >= 0.85); for (let k = 1; k < bass.length; k++) rate('baroque bass: stepwise motion', Math.abs(bass[k].n - bass[k - 1].n) <= 3);
-          no(patch(comp, 'harpsi') && comp.every(e => !e.ns) && (!u4 || comp.length === 2 * beats), 'harpsichord figuration: single notes, two per beat', at);
+          no(patch(comp, B.comp) && comp.every(e => !e.ns) && (!u4 || comp.length === 2 * beats), 'harpsichord figuration: single notes, two per beat', at);
           same('baroque figuration index pattern', ixs(comp), at);
-          no(patch(color, 'organ') && color.length === f.groups.length && color.every((e, k) => e.t === f.accents[k] && e.x && e.x.pad), 'organ pad, one per group', at);
+          no(patch(color, B.color) && color.length === f.groups.length && color.every((e, k) => e.t === f.accents[k] && e.x && e.x.pad), 'organ pad, one per group', at);
         } else if (id === 'metal') {
           no(backs.every(b => fill && b === beats - 1 ? true : kit.some(e => e.n === 'snare' && e.beat === b && e.o === 0 && e.p === 0)), 'snare on the backbeats', at);
           no(kit.every(e => e.n !== 'kick' || (e.o !== 0.25 && e.o !== 0.75) || e.p === 3), 'sixteenth double kick only at p3', at);
           no(only(tops, ['hat', 'ride', 'crash']) && (!u4 || [...Array(beats).keys()].every(b => tops.some(e => e.beat === b && e.o === 0) && tops.some(e => e.beat === b && e.o === 0.5))) && (f.pos !== 0 || has(tops, 'crash', 0)), 'hat or ride eighths, crash at phrase heads', at);
-          no(patch(bass, 'synbass') && new Set(bass.filter(e => Number.isInteger(pl(e))).map(pl)).size === N && bass.slice(0, -1).every(e => e.n === f.bassRoot), 'synbass root chug on every pulse', at);
+          no(patch(bass, B.bass) && new Set(bass.filter(e => Number.isInteger(pl(e))).map(pl)).size === N && bass.slice(0, -1).every(e => e.n === f.bassRoot), 'synbass root chug on every pulse', at);
           no(bass.every(e => !f.clave.includes(pl(e)) || e === bass[bass.length - 1] || e.v >= 0.9), 'bass accents on the clave', at);
           no(comp.every(e => e.x && e.x.bus === 'dist') && comp.every(e => (e.ns ? (pl(e) === 0 || f.clave.includes(pl(e))) && e.p === 1 : e.p >= 2 && e.n === comp[0].n)) && f.clave.every(p => comp.some(e => e.ns && pl(e) === p)), 'dist power chords on the clave hits (p1), root chug elsewhere (p2)', at);
           no(color.every(e => e.x && e.x.bus === 'dist') && f.accents.every(a => color.some(e => e.t === a)), 'colour: power chugs on the accents', at);
@@ -255,48 +257,48 @@ function detect(id, t) {
           no([...Array(beats).keys()].every(b => has(tops, 'ride', b)) && tops.filter(e => e.n === 'pedal').every(e => e.o === 0 && 'Ss'.includes(f.backbone[e.beat])) && backs.every(b => has(tops, 'pedal', b)), 'ride on every beat, pedal hat on the backbeats', at);
           if (u4) rate('jazz ride: bars with an off-beat skip note', tops.some(e => e.n === 'ride' && e.o === 0.5));
           const nxt = flat(song.stem(idx + 1, beats, unit, id, 'bass'))[0], last = bass[bass.length - 1];
-          no(patch(bass, 'finger') && bass[0].n === f.bassRoot && bass.every((e, k) => !k || e.n !== bass[k - 1].n) && pc(nxt.n) !== pc(last.n), 'walking bass: root on one, no repeated pitch', at);
+          no(patch(bass, B.bass) && bass[0].n === f.bassRoot && bass.every((e, k) => !k || e.n !== bass[k - 1].n) && pc(nxt.n) !== pc(last.n), 'walking bass: root on one, no repeated pitch', at);
           if (bass.length > 1) no(dist12(pc(last.n), nextPc) >= 1 && dist12(pc(last.n), nextPc) <= 2, 'walking bass: an approach note into the next root on the last beat', at);
           for (let k = 1; k < bass.length; k++) rate('jazz bass: stepwise motion', Math.abs(bass[k].n - bass[k - 1].n) <= 2);
-          no(patch(comp, 'epiano') && comp.every(e => tonesOf(e).every(n => pc(n) !== rootPc)) && comp.some(e => pl(e) === 0) && (N <= 3 || comp.some(e => pl(e) === 3)), 'rootless epiano shells on pulses 0 and 3', at);
-          no(patch(color, 'vibes') && color.length === f.groups.length && color.every((e, k) => e.t === f.accents[k] && !e.ns && pc(e.n) !== rootPc), 'vibes guide tones, one per group', at);
+          no(patch(comp, B.comp) && comp.every(e => tonesOf(e).every(n => pc(n) !== rootPc)) && comp.some(e => pl(e) === 0) && (N <= 3 || comp.some(e => pl(e) === 3)), 'rootless epiano shells on pulses 0 and 3', at);
+          no(patch(color, B.color) && color.length === f.groups.length && color.every((e, k) => e.t === f.accents[k] && !e.ns && pc(e.n) !== rootPc), 'vibes guide tones, one per group', at);
         } else if (id === 'funk') {
           const sn = backs.length || beats < 3 ? backs : [beats - 1];
           no(kit.some(e => e.n === 'kick' && e.t === 0 && e.p === 0) && sn.every(b => kit.some(e => e.n === 'snare' && e.beat === b && e.o === 0)) && kit.every(e => e.n !== 'snare' || e.o === 0 || (e.p === 3 && e.v <= 0.3)), 'kick on the one, backbeat snare, ghost snares at p3', at);
           if (u4) no([...Array(beats).keys()].every(b => tops.filter(e => e.beat === b).length >= 3 && tops.some(e => e.beat === b && e.o === 0.25)), 'sixteenth hats', at);
           no(tops.filter(e => e.n === 'ohat').every(e => sn.includes(e.beat + 1) && pl(e) === (e.beat + 1) * f.ppb - 1) && sn.every(b => b === 0 || tops.some(e => e.n === 'ohat' && pl(e) === b * f.ppb - 1)), 'the hat opens on the pulse before each snare, and only there', at);
-          no(patch(bass, 'slap') && bass[0].n === f.bassRoot && bass[0].d >= (u4 ? 0.6 : 1.2) && (beats < 3 || !bass.some(e => e.beat === 1)), 'slap riff: a long root on one, then nothing through beat two', at);
+          no(patch(bass, B.bass) && bass[0].n === f.bassRoot && bass[0].d >= (u4 ? 0.6 : 1.2) && (beats < 3 || !bass.some(e => e.beat === 1)), 'slap riff: a long root on one, then nothing through beat two', at);
           if (beats >= 3) no(bass.length >= 3 && bass[bass.length - 1].n === f.bassRoot + 12 && [1, 2, 3].includes(f.bassRoot + 12 - bass[bass.length - 2].n), 'slap riff: the seventh falls back to the root at the end', at);
           no(bass.every(e => e.n !== f.bassRoot + 12 || !Number.isInteger(pl(e)) || e.t >= beats - 1 || f.claves[0].includes(pl(e))), 'slap riff: octave pops sit on the clave', at);
           if (f.pos < 3) same('funk riff (onsets, and root / octave / seventh at each)', bass.map(e => e.t + (e.n === f.bassRoot ? 'R' : e.n === f.bassRoot + 12 ? 'O' : '7')).join(' '), at);
-          no(patch(comp, 'epiano') && comp.every(e => e.d <= 0.3 + 1e-9 && (pl(e) === 0 || f.clave.includes(pl(e)))) && f.clave.every(p => comp.some(e => pl(e) === p)), 'short stabs on the clave hits', at);
+          no(patch(comp, B.comp) && comp.every(e => e.d <= 0.3 + 1e-9 && (pl(e) === 0 || f.clave.includes(pl(e)))) && f.clave.every(p => comp.some(e => pl(e) === p)), 'short stabs on the clave hits', at);
           rate('funk stabs that carry a seventh or ninth', comp.some(e => tonesOf(e).some(n => !f.chord.pcs.includes(pc(n)))));
-          no(patch(color, 'clav') && color.every(e => e.d <= 0.15), 'clav scratches are short', at); if (u4) rate('funk colour: bars with scratches on the sixteenths', color.some(e => e.o === 0.25 || e.o === 0.75));
+          no(patch(color, B.color) && color.every(e => e.d <= 0.15), 'clav scratches are short', at); if (u4) rate('funk colour: bars with scratches on the sixteenths', color.some(e => e.o === 0.25 || e.o === 0.75));
         } else if (id === 'synthwave') {
           no([...Array(beats).keys()].every(b => (u4 || f.accents.includes(b) ? has(kit, 'kick', b) : true)) && backs.every(b => kit.some(e => e.n === 'clap' && e.beat === b && e.o === 0 && e.p === 0)), 'kick on every beat (every group head in /8), clap on the backbeats', at);
           no(kit.every(e => !e.n.startsWith('tom') || fill), 'toms only in the fill', at);
           no([...Array(beats).keys()].every(b => tops.some(e => e.beat === b && e.o === 0 && (e.n === 'hat' || e.n === 'ohat'))) && (!u4 || ([...Array(beats).keys()].every(b => has(tops, 'ohat', b, 0.5)) && tops.every(e => e.n !== 'ohat' || e.o === 0.5))), 'closed hat on the beat, open hat on the off-beat', at);
-          no(patch(bass, 'synbass') && new Set(bass.map(pl)).size === N && bass.every(e => e.n === f.bassRoot || (e.n === f.bassRoot + 12 && f.clave.includes(pl(e)))), 'root ostinato on every pulse, the octave only on clave hits', at);
-          no(patch(comp, 'strings') && comp.length === f.groups.length && comp.every((e, k) => e.t === f.accents[k] && e.x && e.x.pad && e.d >= 0.9 * f.groups[k]), 'a pad per group', at);
-          no(patch(color, 'pluck'), 'pluck arpeggio', at); same('synthwave arp shape', ixs(color), at);
+          no(patch(bass, B.bass) && new Set(bass.map(pl)).size === N && bass.every(e => e.n === f.bassRoot || (e.n === f.bassRoot + 12 && f.clave.includes(pl(e)))), 'root ostinato on every pulse, the octave only on clave hits', at);
+          no(patch(comp, B.comp) && comp.length === f.groups.length && comp.every((e, k) => e.t === f.accents[k] && e.x && e.x.pad && e.d >= 0.9 * f.groups[k]), 'a pad per group', at);
+          no(patch(color, B.color), 'pluck arpeggio', at); same('synthwave arp shape', ixs(color), at);
         } else if (id === 'celtic') {
           no(only(kit, ['tom2', 'tom3']) && [...Array(beats).keys()].every(b => (fill && b === beats - 1) || has(kit, f.accents.includes(b) ? 'tom3' : 'tom2', b)), 'bodhran: tom3 on the accents, tom2 elsewhere, no kick or snare', at);
           no(only(tops, ['tamb', 'shaker']) && backs.every(b => has(tops, 'tamb', b)), 'tambourine on the backbeats', at);
-          no(patch(bass, 'finger') && f.accents.every(a => bass.some(e => e.t === a && [rootPc, fifthPc].includes(pc(e.n)))), 'bass: root or fifth on every group head', at);
+          no(patch(bass, B.bass) && f.accents.every(a => bass.some(e => e.t === a && [rootPc, fifthPc].includes(pc(e.n)))), 'bass: root or fifth on every group head', at);
           for (const e of bass) rate('celtic bass: roots and fifths', [rootPc, fifthPc].includes(pc(e.n)));
-          no(patch(comp, 'nylon') && f.accents.every(a => comp.some(e => e.t === a)) && comp.every(e => tonesOf(e).every(n => [rootPc, fifthPc].includes(pc(n)))), 'nylon strum per group, voiced root, fifth, octave', at);
-          no(patch(color, 'fiddle') && color.length === f.groups.length && color.every((e, k) => e.t === f.accents[k] && tonesOf(e).every(n => [rootPc, fifthPc].includes(pc(n)))), 'fiddle drone: root and fifth, re-bowed per group', at);
+          no(patch(comp, B.comp) && f.accents.every(a => comp.some(e => e.t === a)) && comp.every(e => tonesOf(e).every(n => [rootPc, fifthPc].includes(pc(n)))), 'nylon strum per group, voiced root, fifth, octave', at);
+          no(patch(color, B.color) && color.length === f.groups.length && color.every((e, k) => e.t === f.accents[k] && tonesOf(e).every(n => [rootPc, fifthPc].includes(pc(n)))), 'fiddle drone: root and fifth, re-bowed per group', at);
         } else if (id === 'chiprock') {
           if (!fill) no([...Array(beats).keys()].every(b => (f.backbone[b] !== 'K' || has(kit, 'kick', b)) && (f.backbone[b] !== 'S' || has(kit, 'snare', b))), 'rock backbone: kick on K, snare on S', at);
           else { const roll = kit.filter(e => e.n === 'snare' && e.beat === beats - 1); no(roll.length >= (u4 ? 4 : 2) && roll.every((e, k) => !k || e.v > roll[k - 1].v), 'fill: a snare roll with rising velocity', at); }
           no(only(tops, ['hat', 'crash']) && (!u4 || [...Array(beats).keys()].every(b => has(tops, 'hat', b) && has(tops, 'hat', b, 0.5))), 'hat eighths', at);
           const run = N >= 6 ? 3 : N >= 4 ? 2 : 1, body = bass.slice(0, bass.length - run);
-          no(patch(bass, 'synbass') && new Set(bass.map(pl)).size === N && body.every(e => e.n === f.bassRoot || e.n === f.bassRoot + 12), 'synbass root and octave on the eighths', at);
+          no(patch(bass, B.bass) && new Set(bass.map(pl)).size === N && body.every(e => e.n === f.bassRoot || e.n === f.bassRoot + 12), 'synbass root and octave on the eighths', at);
           for (let k = 1; k < body.length; k++) rate('chiprock bass: root/octave alternation', body[k].n !== body[k - 1].n);
           if (N >= 6) { const r3 = bass.slice(-3).map(e => e.n); no(Math.sign(r3[1] - r3[0]) === Math.sign(r3[2] - r3[1]) && r3[1] !== r3[0] && Math.abs(r3[1] - r3[0]) <= 3 && Math.abs(r3[2] - r3[1]) <= 3 && dist12(pc(r3[2]), nextPc) <= 3, 'a three-step run into the next root', at + ' ' + r3 + ' next pc ' + nextPc); }
           no(comp.length === beats && comp.every((e, b) => e.t === b && !e.ns && e.i === 'pulse25' && e.x && Array.isArray(e.x.arp) && e.x.arp.length >= 3), 'comp is one arpeggiating pulse25 voice per beat, never a struck chord', at);
           same('chiprock arp order (as chord-tone ranks)', comp[0].x.arp.map(o => [...new Set(comp[0].x.arp)].sort((a, b) => a - b).indexOf(o)).join('') + ':' + new Set(comp[0].x.arp).size, at);
-          no(patch(color, 'pluck') && color.every(e => (!u4 || e.o === 0.5) && pc(e.n) === pc(color[0].n)), 'pluck octave blips on the off-beats', at);
+          no(patch(color, B.color) && color.every(e => (!u4 || e.o === 0.5) && pc(e.n) === pc(color[0].n)), 'pluck octave blips on the off-beats', at);
         } else if (id === 'latin') {
           no(kit.filter(e => e.n === 'kick').length === 1 && kit[0].n === 'kick' && kit[0].t === 0 && !kit.some(e => e.n === 'snare' || e.n === 'clap'), 'kick on the bar head only, no snare', at);
           if (u4 && beats >= 2) no(has(kit, 'tom1', 1), 'conga (tom1) on beat two', at);
@@ -304,9 +306,9 @@ function detect(id, t) {
           no((!u4 || new Set(tops.filter(e => e.n === 'shaker').map(pl)).size === N) && f.accents.every(a => has(tops, 'cow', a) || tops.filter(e => e.beat === a).length >= 2), 'shaker eighths, cowbell on the accents', at);
           no(JSON.stringify(tops.filter(e => e.n === 'rim').map(pl)) === JSON.stringify([...f.clave]), 'the rim plays the clave exactly', at + ' ' + tops.filter(e => e.n === 'rim').map(pl) + ' vs ' + f.clave);
           const lastN = bass[bass.length - 1];
-          no(patch(bass, 'finger') && bass[0].n === f.bassRoot && (N < 6 || bass.some(e => pl(e) === 3 && pc(e.n) === fifthPc)), 'tumbao: root on one, fifth on pulse 3', at);
+          no(patch(bass, B.bass) && bass[0].n === f.bassRoot && (N < 6 || bass.some(e => pl(e) === 3 && pc(e.n) === fifthPc)), 'tumbao: root on one, fifth on pulse 3', at);
           if (N >= 4) no(pl(lastN) === N - 1 && lastN.d <= 0.5 + 1e-9 && (pc(lastN.n) === nextPc || (!f.chord.scale.includes(nextPc) && pc(lastN.n) === rootPc)), 'tumbao: the next root on the last pulse, inside the bar', at);
-          no(patch(comp, 'nylon') && JSON.stringify([...new Set([0, ...f.clave])].sort((a, b) => a - b)) === JSON.stringify(comp.map(pl)), 'montuno on the clave pulses', at);
+          no(patch(comp, B.comp) && JSON.stringify([...new Set([0, ...f.clave])].sort((a, b) => a - b)) === JSON.stringify(comp.map(pl)), 'montuno on the clave pulses', at);
           no(color.length > 0 && color.every(e => e.n === 'cow' || e.n === 'shaker'), 'colour is unpitched: cowbell and shaker', at);
         }
       }
@@ -327,7 +329,14 @@ export default async function (t) {
   const TABLE = { baroque: [0.9, 0, 0, 0.9, false, ['mordent', 'trill']], celtic: [1, 0, 0, 0.85, true, ['cut']], jazz: [0.5, 0, 0.35, 0.8, false, []], funk: [0, 0.3, 0.4, 0.45, true, []], synthwave: [0, 0.7, 0.15, 1, false, ['glide']], metal: [0.3, 0, 0.2, 1, false, ['bend']], chiprock: [0.5, 0, 0.1, 0.7, false, ['echo', 'flip']], latin: [0.4, 0, 0.5, 0.7, false, []] };
   for (const id of ids) { const d = GENRES[id].dialect, w = TABLE[id]; t.ok(d.fill === w[0] && d.thin === w[1] && d.push === w[2] && d.art === w[3] && d.penta === w[4] && JSON.stringify(d.orn.slice().sort()) === JSON.stringify(w[5]), `${id}: dialect parameters match the spec's table`); }
   t.ok(GENRES.latin.excl && GENRES.latin.excl.take === 0.5 && GENRES.latin.excl.keep === 0.45, 'latin needs half the wheel to take kit or bass (excl 0.5 / 0.45)');
-  t.ok(Math.abs(GENRES.jazz.swing - 2 / 3) < 1e-9 && ids.filter(id => id !== 'jazz').every(id => GENRES[id].swing === 0.5), 'only jazz swings');
+  t.ok(GENRES.jazz.feel.every(f => f.s8 >= 0.6), 'jazz swings in every feel it has');
+  t.ok(GENRES.funk.feel.every(f => f.s16 > 0.5), 'funk always leans on its sixteenths');
+  t.ok(['metal', 'chiprock'].every(id => GENRES[id].feel.every(f => f.s8 === 0.5 && f.s16 === 0.5)), 'metal and chip rock are dead straight');
+  t.ok(new Set(ids.map(id => GENRES[id].tempo)).size === ids.length, 'every genre has its own tempo');
+  { const { PATCH } = await import('../../src/synth.js'); t.ok(ids.every(id => { const b = GENRES[id].band; return [...b.lead.flat(), ...b.bass, ...b.comp, ...b.color].every(i => PATCH[i]); }), 'every band pool names real patches');
+    let lead = 0; for (const id of ids) { const seen = new Set(); for (let sd = 1; sd <= 40; sd++) seen.add(songFor(sd).band(id).lead[0]); lead += seen.size >= Math.min(3, GENRES[id].band.lead.length) ? 1 : 0; }
+    t.eq(lead, ids.length, 'every genre brings at least three different lead players over 40 songs');
+    const s = songFor(7); t.ok(s.band('jazz') === s.band('jazz') && Object.isFrozen(s.band('jazz')), 'a song\'s band is fixed for the whole song'); }
   t.section('riffs and groove');
   checkGroove(packs, t);
   t.section('required content (the spec\'s table, per genre)');

@@ -27,7 +27,8 @@ export class MenuScene extends Phaser.Scene {
     G.world.renderMenu(Math.min(0.05, dms / 1000), c.id, c.start, this.view === 'looks' ? SKINS[this.sel].id : save.skin);
     // title music: a freshly composed tune in 4/4
     this.mt = Math.max(-0.1, this.mt - dms / 1000);
-    if (this.mt <= 0) { const B = this.mB || 4, U = this.mU || 4, dur = U === 8 ? 0.21 : 0.42; this.mt += dur; G.audio.step({ beat: this.mb % B, beats: B, unit: U, dur }); this.mb++; }
+    // at the style's own tempo
+    if (this.mt <= 0) { const B = this.mB || 4, U = this.mU || 4, dur = (U === 8 ? 0.21 : 0.42) / G.audio.tempo(); this.mt += dur; G.audio.step({ beat: this.mb % B, beats: B, unit: U, dur }); this.mb++; }
   }
   header(title) {
     const r = this.root, m = this.m;

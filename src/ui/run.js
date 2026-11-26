@@ -49,6 +49,7 @@ export class RunScene extends Phaser.Scene {
     const by = m.UH - m.bot;
     h.wheelY = by - 32; h.wheel = this.wheelRow(r, m.cx, h.wheelY, 32, null);
     h.meter = txt(this, r, L, by - 88, '', 18, C.cyan, 0, 0.5);        // above the wheel strip: a long style name must not run under it
+    h.bpm = txt(this, r, L + 50, by - 86, '', 9, C.dim, 0, 0.5);        // the band's tempo: the leading class sets it
     h.meterSub = txt(this, r, L, by - 73, '', 8, C.dim, 0, 0.5);
     // action buttons
     const bx = R - 40, mk = (y, label, key, cb) => {
@@ -64,7 +65,7 @@ export class RunScene extends Phaser.Scene {
   wheelRow(parent, cx, cy, size, onTap) {
     const run = this.run, c = this.add.container(cx, cy), n = run.size, sp = size + 4, w = { c, slots: [], n, size };
     parent.add(c);
-    w.hl = this.add.graphics(); c.add(w.hl);
+    w.hl = this.add.graphics(); c.add(w.hl); w.ac = this.add.graphics(); c.add(w.ac);   // ac: the accent marks under the slots
     for (let i = 0; i < n; i++) {
       const x = (i - (n - 1) / 2) * sp, s = this.add.container(x, 0); c.add(s);
       s.im = img(this, s, 0, 0, 'slot_empty', size / 13);
@@ -77,6 +78,10 @@ export class RunScene extends Phaser.Scene {
     w.links = [];
     for (let i = 0; i < n; i++) { const j = (i + 1) % n; if (j === i || (n === 2 && i === 1)) continue; const wrap = j === 0, x = wrap ? ((n - 1) / 2) * sp + size / 2 + 5 : (i - (n - 1) / 2) * sp + sp / 2; const t = txt(this, c, x, -size / 2 - 1, 'o', 9, C.dim, 0.5, 1); t.pair = [i, j]; w.links.push(t); }
     w.refresh = () => {
+      // the meter's accents: a long gold bar under the downbeat (spells there hit hardest), a short one under the
+      // other group heads, nothing under a weak beat
+      const acc = run.slotAccents(); w.ac.clear();
+      for (let i = 0; i < n; i++) { const a = acc[i], x = (i - (n - 1) / 2) * sp; if (a > 0) { const bw = a === 2 ? size * 0.7 : size * 0.32; w.ac.fillStyle(a === 2 ? 0xffcd75 : 0x9a94b8, a === 2 ? 1 : 0.8); w.ac.fillRect(x - bw / 2, size / 2 + 6, bw, 2); } }   // under the firing flash (+2..+5), so the two never read as one
       for (let i = 0; i < n; i++) { const q = run.wheel[i], s = w.slots[i]; s.im.setFrame(q ? 'rune_' + q.id : 'slot_empty'); s.lv.setText(q ? (q.fused ? '' : q.lvl >= MAX_RUNE_LVL ? 'MAX' : String(q.lvl)) : ''); s.res.setText(run.res[i] ? '+' + run.res[i] : ''); }
       for (const t of w.links) { const a = run.wheel[t.pair[0]], b = run.wheel[t.pair[1]], f = a && b && fusionOf(a.id, b.id), ready = f && a.lvl >= MAX_RUNE_LVL && b.lvl >= MAX_RUNE_LVL; t.setVisible(!!f); if (f) { t.setText(ready ? 'FUSE' : 'o-o').setColor(ready ? C.gold : C.dim); } }
     };
@@ -91,7 +96,7 @@ export class RunScene extends Phaser.Scene {
     // hp
     box(g, L, 32 + top, 132, 14, 0x2a1020, C.ink);
     const hpq = Math.max(0, p.hp / s.maxHp); g.fillStyle(hpq < 0.3 ? 0xff3050 : 0xe0425e, 1); g.fillRect(L + 2, 34 + top, 128 * hpq, 10); g.fillStyle(0xffffff, 0.25); g.fillRect(L + 2, 34 + top, 128 * hpq, 3);
-    h.meter.setText(run.meter); this.styleTick(h, run);
+    h.meter.setText(run.meter); h.bpm.setText(run.bpm() + ' BPM').setX(L + h.meter.width + 4); this.styleTick(h, run);
     h.hp.setText(`${Math.ceil(p.hp)}/${s.maxHp}${run.shield ? '  +' + run.shield + ' SHIELD' : ''}`); h.lvl.setText('LV ' + run.level); h.gold.setText(String(run.gold));
     h.time.setText(st.boss ? 'BOSS' : st.bossDone ? 'CLEAR' : fmtTime(Math.max(0, st.dur - st.t))); h.time.setColor(st.boss ? C.red : C.text);
     h.stage.setText(`STAGE ${st.n + 1}  ${st.biome.name}${run.volume ? '  VOL ' + run.volume : ''}`);
@@ -208,7 +213,7 @@ export class RunScene extends Phaser.Scene {
     });
     w.c.add(sel);
     const draw = () => { sel.clear(); if (this.swapSel >= 0) { const x = (this.swapSel - (run.size - 1) / 2) * (size + 4); sel.lineStyle(2, 0xffffff, 1); sel.strokeRect(x - size / 2 - 2, -size / 2 - 2, size + 4, size + 4); } };
-    this.ov.hint = txt(this, o, m.cx, y + size / 2 + 12, 'YOUR WHEEL: tap two slots to swap them', 9, C.dim);
+    this.ov.hint = txt(this, o, m.cx, y + size / 2 + 16, 'YOUR WHEEL: tap two slots to swap them', 9, C.dim);
     return w;
   }
   card(o, x, y, w, h, opt, cb, price) {
@@ -295,7 +300,7 @@ export class RunScene extends Phaser.Scene {
   ovPause(o) {
     const m = this.m, run = this.run, x = m.cx, s = run.s; let y = Math.max(70, m.UH / 2 - 230) + m.top;
     txt(this, o, x, y, 'PAUSED', 30, C.text, 0.5, 0.5, { bold: true, stroke: 6 }); y += 28;
-    txt(this, o, x, y, `NOW PLAYING: ${G.audio.info()}  -  ${run.meter}`, 9, C.cyan); y += 13;
+    txt(this, o, x, y, `NOW PLAYING: ${G.audio.info()}  -  ${run.meter}  ${run.bpm()} BPM`, 9, C.cyan); y += 13;
     { const dk = G.audio.decks(); if (dk) txt(this, o, x, y, `DRUMS ${dk.kit}  -  BASS ${dk.bass}  -  KEYS ${dk.comp.join(' + ')}  -  LEAD ${dk.lead}`.toUpperCase(), 8, C.dim); } y += 21;
     this.editWheel(o, y, () => {}); y += 60;
     const pas = Object.keys(run.passives).map(id => `${PASSIVES[id].name} ${run.passives[id]}`).join('   ') || 'No tomes yet';
@@ -311,7 +316,7 @@ export class RunScene extends Phaser.Scene {
     const m = this.m, x = m.cx, y = m.UH / 2;
     panel(this, o, x, y, 330, 330, C.panel, 0xff5ccd);
     txt(this, o, x, y - 135, 'HOW TO PLAY', 24, C.pink, 0.5, 0.5, { bold: true });
-    const lines = [[m.touch ? 'DRAG anywhere to move.' : 'WASD / arrows to move.', C.text], ['Your WHEEL casts by itself, one slot per beat.', C.cyan], ['Level up to add RUNES. Their ORDER matters:\nmodifiers boost the next spell.', C.text], ['DASH through danger. Fill the DROP meter\nwith kills for double tempo.', C.gold], ['Two MAX runes side by side can FUSE.\nMore slots change the time signature.', C.pink], ['Survive the timer, beat the boss, go deeper.', C.text]];
+    const lines = [[m.touch ? 'DRAG anywhere to move.' : 'WASD / arrows to move.', C.text], ['Your WHEEL casts by itself, one slot per beat.', C.cyan], ['Level up to add RUNES. ORDER matters: mods boost\nthe next spell, the DOWNBEAT (gold bar) hits hardest.', C.text], ['DASH through danger. Fill the DROP meter\nwith kills for double tempo.', C.gold], ['Two MAX runes side by side can FUSE.\nMore slots change the time signature.', C.pink], ['Survive the timer, beat the boss, go deeper.', C.text]];
     lines.forEach(([s, c], i) => txt(this, o, x, y - 96 + i * 37, s, 11, c, 0.5, 0.5, { ls: 2 }));
     btn(this, o, x, y + 128, 180, 40, "LET'S GO", () => { save.seenTutorial = true; persist(); this.closeOverlay(); }, { size: 18, fill: 0x7a1f6a, border: 0xff5ccd, sfx: 'pick' });
   }

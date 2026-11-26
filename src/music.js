@@ -68,6 +68,22 @@ export function grouping(beats, unit) {
   if (unit === 4) return { 1: [1], 2: [2], 3: [3], 4: [2, 2], 5: [3, 2] }[beats] || [beats];
   return { 1: [1], 2: [2], 3: [3], 4: [2, 2], 5: [3, 2], 6: [3, 3], 7: [2, 2, 3], 8: [2, 2, 2, 2] }[beats] || [beats];
 }
+// The metric accent of each beat: 2 the downbeat, 1 the other group heads, 0 the rest. audio.js plays a skill's
+// answer harder or softer by it and game.js scales the skill's damage by ACCENT_MUL, so the order of the wheel is
+// something you hear and something you feel.
+const ACC = new Map();
+export function accentLevels(beats, unit) {
+  const key = beats * 16 + unit; let a = ACC.get(key);
+  if (!a) { a = Array(beats).fill(0); let k = 0; for (const n of grouping(beats, unit)) { if (k < beats) a[k] = k ? 1 : 2; k += n; } ACC.set(key, a = Object.freeze(a)); }
+  return a;
+}
+// Damage per beat: 1 + 0.09 x (accent - the bar's mean accent). A full wheel averages exactly 1; the downbeat is
+// worth about +11..13%, a weak beat about -5..7%, a second group head a little above 1. One beat: no accent.
+export const ACCENT_K = 0.09;
+export function accentMul(beats, unit) {
+  const a = accentLevels(beats, unit), mean = a.reduce((x, y) => x + y, 0) / a.length;
+  return a.map(l => 1 + ACCENT_K * (l - mean));
+}
 // Backbone drum pattern per meter: K kick, S snare, s soft snare/rim, h nothing special
 const KIT = {
   4: { 1: 'K', 2: 'KS', 3: 'Kss', 4: 'KSKS', 5: 'KhSKS' },
@@ -108,14 +124,16 @@ function mkChord(deg, mode) {
 
 export class Song {
   // mix: [[genreId, weight], ...] strongest first. Only its leader matters, and only here: it picks the mode.
-  // opts.prevKey (0..11): the new key is a fifth, a fourth or a tone above the previous stage's, or the same.
+  // opts.prevKey (0..11) and opts.avoid ([0..11]): the new key is none of them, so a stage never sounds like the one
+  // before it; otherwise every key is equally likely.
   constructor(seed, mix, opts = {}) {
     this.seed = seed >>> 0;
     const R = rng(this.seed);
     this.genreId = mix && mix.length && GENRES[mix[0][0]] ? mix[0][0] : 'baroque';
     this.mode = pickR(R, GENRES[this.genreId].modes);
-    const kr = R();
-    this.keyPc = opts.prevKey == null ? Math.floor(kr * 12) : (((opts.prevKey + [7, 5, 2, 0][Math.floor(kr * 4)]) % 12) + 12) % 12;
+    const kr = R(), no = new Set([opts.prevKey, ...(opts.avoid || [])].filter(k => k != null).map(k => ((k % 12) + 12) % 12));
+    const keys = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].filter(k => !no.has(k));
+    this.keyPc = keys[Math.floor(kr * keys.length)];
     this.tonic = 48 + ((this.keyPc + 6) % 12) - 6; if (this.tonic < 45) this.tonic += 12;      // tonic near C3: 45..56
     // ----- harmony: one chord per bar, 16 bars, AABA with a first and a second ending
     const m = this.mode, progs = PROGS[m], dom = DOMINANT[m];
@@ -139,9 +157,24 @@ export class Song {
     ]);
     this.variant = null;
     this._chords = { '': this.plan.map(d => mkChord(d, m)), boss: this.plan.map(d => mkChord(d, BOSS_MODE[m])) };
-    this._voic = {}; this._claves = new Map(); this._meters = new Map();
+    this._voic = {}; this._claves = new Map(); this._meters = new Map(); this._band = {};
     this._frames = new Map(); this.cache = new Map(); this.writes = 0;
     this.theme = composeTheme(rng((this.seed ^ 0x9E3779B9) >>> 0), { deg: this.plan.map(d => (d === 'V' ? 4 : d)), base, sc: this._chords[''].map(c => c.scale) });
+  }
+  // The players a genre brings to THIS song: one lead pair, bass, comp and colour patch drawn from the pack's
+  // pools, and one of its feels. Seeded by song and genre, so a genre sounds the same all stage and different
+  // the next. Takes a genre id or a pack object (a draft pack falls back to its inst and first feel).
+  band(g) {
+    const pack = typeof g === 'string' ? GENRES[g] : g, id = pack.id; let b = this._band[id];
+    if (b) return b;
+    const P = pack.band || {}, R = rng(hashStr(this.seed + ':band:' + id)), I = pack.inst;
+    const pick = (arr, def) => (arr && arr.length ? arr[Math.floor(R() * arr.length)] : def);
+    const lead = pick(P.lead, I.lead), bass = pick(P.bass, I.bass), comp = pick(P.comp, I.comp);
+    let color = pick(P.color, I.color);
+    for (let k = 0; k < 4 && (color === lead[0] || color === comp); k++) color = pick(P.color, I.color);   // three different voices where the pool allows
+    const feel = pick(pack.feel, { s8: 0.5, s16: 0.5 });
+    b = this._band[id] = deep({ lead: lead.slice(), bass, comp, color, feel: { s8: feel.s8 || 0.5, s16: feel.s16 || 0.5 } });
+    return b;
   }
   get activeMode() { return this.variant === 'boss' ? BOSS_MODE[this.mode] : this.mode; }
   get keyLabel() { return NOTE[this.keyPc] + ' ' + MODE_LABEL[this.activeMode]; }
@@ -238,8 +271,9 @@ export class Song {
   // The engine fills the patch (`i`) from pack.inst where the pack left it out, and freezes the result.
   render(idx, beats, unit, pack, part) {
     const f = this.frame(idx, beats, unit); let ev, inst;
-    if (part === 'lead') { ev = dialect(f.theme, leadDialect(pack), f); inst = pack.inst.lead[0]; }
-    else { if (typeof pack[part] !== 'function') throw new Error('unknown part ' + part); ev = pack[part](this.context(f, pack.id, part)); inst = pack.inst[part]; }
+    const band = this.band(pack);
+    if (part === 'lead') { ev = dialect(f.theme, leadDialect(pack), f); inst = band.lead[0]; }
+    else { if (typeof pack[part] !== 'function') throw new Error('unknown part ' + part); ev = pack[part](this.context(f, pack.id, part)); inst = band[part]; }
     for (const list of ev) { for (const e of list) { if (typeof e.n === 'number' && !e.i && inst) e.i = inst; deep(e); } freeze(list); }
     return freeze(ev);
   }

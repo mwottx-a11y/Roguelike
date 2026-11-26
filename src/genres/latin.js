@@ -4,11 +4,16 @@
 import { stem, fin, mono, at, fifth, inScale, nextRoot, euclid, clear, chord, put } from './_lib.js';
 export default {
   id: 'latin', name: 'Latin', elem: 'mod',
-  modes: ['major', 'mixolydian'],
+  modes: ['major', 'mixolydian', 'harmonic', 'dorian'],
   hook: { kit: 1.4, tops: 2.2, bass: 1.8, comp: 1.6, lead: 1.2 },
   excl: { take: 0.5, keep: 0.45 },
-  swing: 0.5, pump: 0, drumKit: 'hand', fillVoice: 'tom1',
+  pump: 0, drumKit: 'hand', fillVoice: 'tom1',
   inst: { lead: ['marimba', 'flute'], bass: 'finger', comp: 'nylon', color: 'marimba' },
+  // a song draws its players from these pools (music.js Song.band); inst above stays the reference the
+  // levels were calibrated with, and audio.js scales a swapped player to its loudness (synth.js LOUD)
+  band: { lead: [['marimba', 'flute'], ['trumpet', 'flute'], ['steel', 'marimba'], ['tres', 'flute'], ['accordion', 'marimba'], ['piano', 'trumpet'], ['flute', 'vibes']], bass: ['finger', 'upright', 'pickbass'], comp: ['nylon', 'piano', 'tres', 'accordion'], color: ['marimba', 'steel', 'vibes', 'trumpet', 'kalimba'] },
+  feel: [{ s8: 0.5, s16: 0.5 }, { s8: 0.5, s16: 0.53 }],   // s8 swings the eighths (the sixteenths in /8), s16 the sixteenths; a song picks one
+  tempo: 1.04,   // wheel speed when this genre leads the band (blend.js tempoOf)
   dialect: { fill: 0.4, thin: 0, push: 0.5, art: 0.7, penta: false, orn: [] },
   spice: 'cowbell and shaker',
   kit(c) {                                       // kick on one, high conga on two, low conga on the last two pulses

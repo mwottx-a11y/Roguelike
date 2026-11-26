@@ -4,10 +4,15 @@ import { stem, fin, clear, chord, put } from './_lib.js';
 const SHAPES = [[0, 1, 2, 3, 2, 1], [0, 2, 1, 3, 1, 2], [3, 2, 1, 0, 1, 2], [0, 1, 2, 1, 3, 2]];
 export default {
   id: 'synthwave', name: 'Synthwave', elem: 'void',
-  modes: ['aeolian'],
+  modes: ['aeolian', 'aeolian', 'dorian', 'major'],
   hook: { kit: 1.8, tops: 1.6, bass: 1.6, comp: 2.2, lead: 1.2 },
-  swing: 0.5, pump: 0.35, drumKit: 'disco', fillVoice: 'tom2',
+  pump: 0.35, drumKit: 'disco', fillVoice: 'tom2',
   inst: { lead: ['sawlead', 'square'], bass: 'synbass', comp: 'strings', color: 'pluck' },
+  // a song draws its players from these pools (music.js Song.band); inst above stays the reference the
+  // levels were calibrated with, and audio.js scales a swapped player to its loudness (synth.js LOUD)
+  band: { lead: [['sawlead', 'square'], ['supersaw', 'pwm'], ['sync', 'glass'], ['pwm', 'sawlead'], ['glass', 'supersaw']], bass: ['synbass', 'reese', 'moog', 'acid'], comp: ['strings', 'warmpad', 'choir', 'warmpad'], color: ['pluck', 'glock', 'pwm', 'kalimba'] },
+  feel: [{ s8: 0.5, s16: 0.5 }, { s8: 0.5, s16: 0.54 }],   // s8 swings the eighths (the sixteenths in /8), s16 the sixteenths; a song picks one
+  tempo: 0.9,   // wheel speed when this genre leads the band (blend.js tempoOf)
   dialect: { fill: 0, thin: 0.7, push: 0.15, art: 1, penta: false, orn: ['glide'] },
   spice: 'pluck arp',
   kit(c) {                                       // four-on-the-floor, clap on the backbeat, tom fill

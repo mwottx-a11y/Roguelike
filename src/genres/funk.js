@@ -15,10 +15,15 @@ function riff(c) {
 }
 export default {
   id: 'funk', name: 'Funk', elem: 'volt',
-  modes: ['dorian', 'mixolydian'],
+  modes: ['dorian', 'mixolydian', 'aeolian'],
   hook: { kit: 1.6, tops: 1.6, bass: 2.2, comp: 1.8, lead: 1.3 },
-  swing: 0.5, pump: 0.15, drumKit: 'tight', fillVoice: 'tom1',
+  pump: 0.15, drumKit: 'tight', fillVoice: 'tom1',
   inst: { lead: ['brass', 'clav'], bass: 'slap', comp: 'epiano', color: 'clav' },
+  // a song draws its players from these pools (music.js Song.band); inst above stays the reference the
+  // levels were calibrated with, and audio.js scales a swapped player to its loudness (synth.js LOUD)
+  band: { lead: [['brass', 'clav'], ['sync', 'clav'], ['sax', 'brass'], ['trumpet', 'wah'], ['wah', 'brass']], bass: ['slap', 'moog', 'pickbass', 'finger'], comp: ['epiano', 'clav', 'wah', 'b3', 'guitar'], color: ['clav', 'brass', 'wah', 'guitar'] },
+  feel: [{ s8: 0.5, s16: 0.56 }, { s8: 0.5, s16: 0.6 }],   // s8 swings the eighths (the sixteenths in /8), s16 the sixteenths; a song picks one
+  tempo: 0.86,   // wheel speed when this genre leads the band (blend.js tempoOf)
   dialect: { fill: 0, thin: 0.3, push: 0.4, art: 0.45, penta: true, orn: [] },
   spice: 'clav stabs',
   kit(c) {                                       // kick with the riff, backbeat snare, ghost strokes between
@@ -65,7 +70,7 @@ export default {
     return fin(c, mono(c, ev));
   },
   comp(c) {                                      // short stabs on the clave: seventh at the bottom, third, ninth on top
-    const ev = stem(c.beats), s7 = fit(c.tonic + c.chord.sev, 50, 61);
+    const ev = stem(c.beats), s7 = fit(c.tonic + c.chord.sev, 48, 59);   // low enough that the ninth stays under the tune
     const up = (from, pc) => from + 1 + ((((c.tonic + pc - from - 1) % 12) + 12) % 12);
     const t3 = up(s7, c.chord.tones[1]), top = up(t3, ninth(c) ? c.chord.root + 2 : c.chord.tones[2]);
     let ns = clear(c, [s7, t3, top]); if (ns.length < 2) ns = clear(c, [t3, up(t3, c.chord.tones[2])]);   // the tune holds the root: third and fifth

@@ -285,6 +285,8 @@ export const FEATS = [
 
 export const TIPS = [
   'Your wheel fires one slot per beat. Order matters.',
+  'A spell on the downbeat (the gold bar under the wheel) hits about 12% harder; weak beats a little softer.',
+  'Your strongest class sets the tempo: metal and chip rock race, funk and synthwave cruise. Damage evens it out.',
   'Every run composes a brand new soundtrack.',
   'Modifiers affect the NEXT spell. Stack them for huge hits.',
   'Matching elements side by side resonate: +15% damage each.',

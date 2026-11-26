@@ -80,7 +80,7 @@ if (args.theme) {
   }
   process.exit(0);
 }
-console.log(`genre ${pack.name}: lead ${pack.inst.lead.join('/')}, bass ${pack.inst.bass}, comp ${pack.inst.comp}, color ${pack.inst.color}; kit ${pack.drumKit}; swing ${f2(pack.swing)}; dialect ${JSON.stringify(pack.dialect)}`);
+{ const B = song.band(pack); console.log(`genre ${pack.name}: this song's band: lead ${B.lead.join('/')}, bass ${B.bass}, comp ${B.comp}, color ${B.color}; kit ${pack.drumKit}; feel s8 ${f2(B.feel.s8)} s16 ${f2(B.feel.s16)}; tempo x${pack.tempo}; dialect ${JSON.stringify(pack.dialect)}`); }
 for (const idx of bars) {
   const f = song.frame(idx, beats, unit), stems = parts.map(p => [p, song.render(idx, beats, unit, pack, p)]);
   console.log(header(f));

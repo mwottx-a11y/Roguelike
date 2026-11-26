@@ -5,10 +5,15 @@ import { stem, fin, at, walk, nextRoot, inScale, fit } from './_lib.js';
 const ORDERS = [[0, 1, 2, 1], [0, 2, 1, 2], [2, 1, 0, 1], [0, 1, 2, 0], [2, 0, 1, 0]];   // the three chord tones, four steps to the beat
 export default {
   id: 'chiprock', name: 'Chip Rock', elem: 'steel',
-  modes: ['aeolian', 'dorian'],
+  modes: ['aeolian', 'dorian', 'major', 'mixolydian'],
   hook: { kit: 1.6, tops: 1.0, bass: 1.4, comp: 1.8, lead: 1.8 },
-  swing: 0.5, pump: 0.1, drumKit: 'chip', fillVoice: 'snare',
+  pump: 0.1, drumKit: 'chip', fillVoice: 'snare',
   inst: { lead: ['square', 'pulse25'], bass: 'synbass', comp: 'pulse25', color: 'pluck' },
+  // a song draws its players from these pools (music.js Song.band); inst above stays the reference the
+  // levels were calibrated with, and audio.js scales a swapped player to its loudness (synth.js LOUD)
+  band: { lead: [['square', 'pulse25'], ['pulse25', 'pulse12'], ['pulse12', 'square'], ['chiptri', 'pulse25']], bass: ['synbass', 'tribass', 'tribass'], comp: ['pulse25', 'pulse12', 'square'], color: ['pluck', 'pulse12', 'chiptri'] },
+  feel: [{ s8: 0.5, s16: 0.5 }],   // s8 swings the eighths (the sixteenths in /8), s16 the sixteenths; a song picks one
+  tempo: 1.12,   // wheel speed when this genre leads the band (blend.js tempoOf)
   dialect: { fill: 0.5, thin: 0, push: 0.1, art: 0.7, penta: false, orn: ['flip', 'echo'] },
   spice: 'octave blips',
   kit(c) {                                       // kick and snare backbone, a snare roll that gets louder

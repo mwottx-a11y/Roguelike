@@ -1,10 +1,11 @@
 // src/synth.js on the fake AudioContext. The fake context is the measuring instrument, so it is tested first:
 // it must throw where a browser throws and its lints must catch the defects they exist for (negative controls).
 import { FakeAudioContext, lintSources, lintEnvelopes, lintSchedule, lintGraph, lintStartValues, lintAutomation, valueAt, maxInWindow, nodeRate, startRate, liveAt, pendingAt, peakLive, voiceOf } from '../fakectx.mjs';
-import { Synth, PATCH, KITS, TRIM, ELEM_INST, WAVES, ORN_MIN, ORN_TIER2, DRIVE, mtof } from '../../src/synth.js';
+import { Synth, PATCH, KITS, TRIM, ELEM_INST, WAVES, ORN_MIN, ORN_TIER2, DRIVE, LOUD, mtof } from '../../src/synth.js';
 
-const PATCHES = ['square', 'sawlead', 'fiddle', 'flute', 'brass', 'clav', 'vibes', 'marimba', 'epiano', 'harpsi', 'pluck', 'nylon', 'organ', 'strings', 'dist', 'bell', 'pulse25', 'synbass', 'finger', 'slap', 'organbass'];
-const BASSES = ['synbass', 'finger', 'slap', 'organbass'];
+const ORIGINAL = ['square', 'sawlead', 'fiddle', 'flute', 'brass', 'clav', 'vibes', 'marimba', 'epiano', 'harpsi', 'pluck', 'nylon', 'organ', 'strings', 'dist', 'bell', 'pulse25', 'synbass', 'finger', 'slap', 'organbass'];
+const PATCHES = Object.keys(PATCH);   // every patch, the original 21 and the wider band
+const BASSES = ['synbass', 'finger', 'slap', 'organbass', 'upright', 'pickbass', 'reese', 'moog', 'acid', 'tribass'];
 const KIT_NAMES = ['rock', 'tight', 'disco', 'brush', 'hand', 'court', 'folk', 'chip'];
 const DRUMS = ['kick', 'snare', 'clap', 'rim', 'tom1', 'tom2', 'tom3', 'timp', 'hat', 'ohat', 'pedal', 'ride', 'crash', 'shaker', 'tamb', 'cow', 'brush'];
 const BUILTIN = ['sine', 'square', 'sawtooth', 'triangle'];
@@ -165,7 +166,10 @@ export default async function (t) {
   // =====================================================================================================
   t.section('synth: module shape');
   {
-    t.eq(Object.keys(PATCH).sort().join(), [...PATCHES].sort().join(), 'PATCH has the 20 existing names plus pulse25');
+    t.ok(ORIGINAL.every(n => PATCH[n]), 'PATCH keeps the 20 original names plus pulse25'); t.ok(PATCHES.length >= 50, `PATCH has the wider band (${PATCHES.length} patches)`);
+    t.eq(Object.keys(LOUD).sort().join(), PATCHES.slice().sort().join(), 'LOUD measures every patch (node tools/patchcal.mjs)');
+    t.ok(Object.values(LOUD).every(r => r.length === 4 && r.every(x => x < -10 && x > -60)), 'LOUD rows are [lead, bass, chord, held] dB');
+    t.ok(PATCHES.every(n => !PATCH[n].q || (PATCH[n].lp !== undefined && PATCH[n].q > 0 && PATCH[n].q <= 12)), 'a resonance (q) only on a patch with a lowpass');
     for (const name of PATCHES) {
       const P = PATCH[name];
       t.ok(P.o.length >= 1 && P.o.every(o => o.length === 3 && (BUILTIN.includes(o[0]) || WAVES[o[0]]) && o[1] > 0 && Number.isFinite(o[2])), `${name}: oscillators are [known waveform, ratio, detune]`);
@@ -259,7 +263,7 @@ export default async function (t) {
       const lint = lintAll(ctx); t.eq(lint.length, 0, `${tag}: lint clean${lint.length ? ' (' + lint[0] + ')' : ''}`);
     }
   }
-  t.report('nodes per note, new engine (square sawlead fiddle flute brass clav vibes marimba epiano harpsi pluck nylon organ strings dist bell pulse25 synbass finger slap organbass)', PATCHES.map(n => cost[n]).join(' '));
+  t.report('nodes per note (' + PATCHES.join(' ') + ')', PATCHES.map(n => cost[n]).join(' '));
 
   // =====================================================================================================
   t.section('synth: chords of 2, 3 and 4 notes are N oscillators into one envelope');

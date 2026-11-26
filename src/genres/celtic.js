@@ -3,10 +3,15 @@
 import { stem, fin, fifth, p5, rootIn, walk, nextRoot, clear, chord, put } from './_lib.js';
 export default {
   id: 'celtic', name: 'Celtic', elem: 'nature',
-  modes: ['dorian', 'mixolydian'],
+  modes: ['dorian', 'mixolydian', 'major', 'aeolian'],
   hook: { kit: 1.2, tops: 0.8, bass: 0.8, comp: 1.2, lead: 2.2 },
-  swing: 0.5, pump: 0, drumKit: 'folk', fillVoice: 'tom2',
+  pump: 0, drumKit: 'folk', fillVoice: 'tom2',
   inst: { lead: ['flute', 'fiddle'], bass: 'finger', comp: 'nylon', color: 'fiddle' },
+  // a song draws its players from these pools (music.js Song.band); inst above stays the reference the
+  // levels were calibrated with, and audio.js scales a swapped player to its loudness (synth.js LOUD)
+  band: { lead: [['whistle', 'fiddle'], ['fiddle', 'accordion'], ['flute', 'fiddle'], ['accordion', 'whistle'], ['pipes', 'fiddle'], ['harp', 'flute'], ['banjo', 'fiddle']], bass: ['finger', 'upright', 'cello'], comp: ['nylon', 'harp', 'bouzouki', 'accordion', 'banjo'], color: ['fiddle', 'accordion', 'whistle', 'harp', 'pipes'] },
+  feel: [{ s8: 0.5, s16: 0.5 }, { s8: 0.6, s16: 0.5 }],   // s8 swings the eighths (the sixteenths in /8), s16 the sixteenths; a song picks one
+  tempo: 1.08,   // wheel speed when this genre leads the band (blend.js tempoOf)
   dialect: { fill: 1.0, thin: 0, push: 0, art: 0.85, penta: true, orn: ['cut'] },
   spice: 'fiddle drone',
   kit(c) {                                       // bodhran: tom3 on the accents, tom2 everywhere else
