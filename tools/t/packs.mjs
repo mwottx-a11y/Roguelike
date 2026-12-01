@@ -233,7 +233,7 @@ function detect(id, t) {
         const has = (L, n, beat, o = 0) => L.some(e => e.n === n && e.beat === beat && e.o === o), only = (L, names) => L.every(e => names.includes(e.n));
         const patch = (L, i) => L.every(e => typeof e.n !== 'number' || e.i === i), backs = []; for (let i = 0; i < beats; i++) if (f.backbone[i] === 'S') backs.push(i);
         const ixs = L => L.map(e => [f.voicing[0], f.voicing[1], f.voicing[2], f.voicing[0] + 12].indexOf(e.n)).join('');
-        const nextPc = f.next.root, dist12 = (a, b) => { const x = (((a - b) % 12) + 12) % 12; return Math.min(x, 12 - x); };
+        const nextPc = (((f.nextBassRoot - f.tonic) % 12) + 12) % 12, dist12 = (a, b) => { const x = (((a - b) % 12) + 12) % 12; return Math.min(x, 12 - x); };
         if (id === 'baroque') {
           no(only(kit, ['timp']) && kit[0].t === 0 && kit[0].v === (f.pos === 0 ? 0.9 : 0.5), 'kit is a timpani on the bar head (0.9 at phrase heads, 0.5 otherwise), no kick or snare', at);
           if (fill) no(kit.length >= 3, 'a timpani roll in the fill', at);

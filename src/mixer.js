@@ -40,7 +40,8 @@ export class Mixer {
   // a new song: the wish goes on air directly. intro = two bars of rhythm section before the tune starts.
   reset(song, o = {}) {
     this.song = song; this.air = allocate(seats(this.mix, null), null, { first: this.first });
-    this.idx = o.intro ? 13 : -1; this.intro = o.intro ? 2 : 0; this.bars = 0; this.pend = null; this.dwell = 0; this.enter = null;
+    this.N = song ? song.len : 16; this.cycle = 0; this.round = false;
+    this.idx = o.intro ? this.N - 3 : -1; this.intro = o.intro ? 2 : 0; this.bars = 0; this.pend = null; this.dwell = 0; this.enter = null;
     this.en = { E: 0.3, base: 0, level: 2, kills: -1, wait: 0 }; this.meter = ''; this.boss = false; this.dropOn = false; this.now = false;
     this.styleId = this.air.style.id; this.styleBars = 0; this.level = 2; this.onAir = null;
   }
@@ -51,9 +52,11 @@ export class Mixer {
   bar(m) {
     const meter = m.beats + '/' + m.unit, cutMeter = this.meter !== '' && meter !== this.meter; this.meter = meter;
     const bossIn = !!m.boss && !this.boss, dropIn = !!m.drop && !this.dropOn; this.boss = !!m.boss; this.dropOn = !!m.drop;
-    this.idx = (this.idx + 1) % 16; this.bars++;
-    if (cutMeter) this.idx = (Math.ceil(this.idx / 4) * 4 + (m.beat > 0 && !m.drop ? 15 : 0)) % 16;   // a new meter starts a new phrase; entered mid-wheel, the rest of this turn is the pickup bar before it
-    if (dropIn && DROP_HOLD) this.idx = 12;                                // the drop is the last A: the hook, full band
+    const N = this.N, song = this.song;
+    this.idx = (this.idx + 1) % N; this.bars++;
+    if (this.idx === 0) { if (this.round) this.cycle++; else this.round = true; }   // the song has come round (the first verse, after an intro or not, is round one)
+    if (cutMeter) this.idx = (Math.ceil(this.idx / 4) * 4 + (m.beat > 0 && !m.drop ? N - 1 : 0)) % N;   // a new meter starts a new phrase; entered mid-wheel, the rest of this turn is the pickup bar before it
+    if (dropIn && DROP_HOLD) this.idx = N - 4;                             // the drop is the refrain's last phrase: the hook, full band
     const bd = m.dur * (m.drop && DROP_HOLD ? 2 : 1), tier = tierOf(bd), prev = this.air, fx = {};
     const want = allocate(seats(this.mix, prev), prev, { first: this.first });
     const kc = want.own.kit !== prev.own.kit, bc = want.own.bass !== prev.own.bass;
@@ -77,9 +80,10 @@ export class Mixer {
         this.pend = { land, built: false, kit: kc ? want.own.kit : null, bass: bc ? want.own.bass : null };
       }
     } else { this.air = want; this.pend = null; }
-    const sec = this.idx >= 8 && this.idx < 12 ? 'B' : 'A', rep = this.idx >> 2, pos = this.idx & 3;
+    // the song's sections: V verse, B pre-chorus, R refrain (without a song: the same layout as a 16-bar one)
+    const rep = this.idx >> 2, pos = this.idx & 3, part = song ? song.partOf(this.idx) : rep === 0 ? 'V' : rep === 1 ? 'B' : 'R', sec = part === 'B' ? 'B' : 'A';
     // who came and who went (hats, chords and colour only: the tune is traded by design, kit and bass land clean)
-    const air = this.air, soft = T => layersOf(T, rep, this.song).filter(l => l.part !== 'kit' && l.part !== 'bass' && l.part !== 'lead');
+    const air = this.air, soft = T => layersOf(T, rep, this.song).filter(l => l.part === 'tops' || l.part === 'comp' || l.part === 'color');
     if (state !== 'cut' && !sameBand(prev, air)) {
       const was = soft(prev), is = soft(air), key = l => l.g + ':' + l.part;
       const inK = is.filter(l => !was.some(w => key(w) === key(l))).map(key);
@@ -92,20 +96,28 @@ export class Mixer {
     let level = m.sig ? conduct(this.en, m.sig, bd * m.beats, this.boss, !(this.idx & 1)) : 2;
     if (m.drop) level = 3;
     this.level = level;
-    const up = rep === 3 || m.drop ? 1 : 0, down = sec === 'B' && !m.drop ? 1 : 0, lv = d => Math.max(1, Math.min(3, level + d));
+    // the form breathes: the verse is the thin one, the refrain the full band
+    const up = part === 'R' || m.drop ? 1 : 0, down = part === 'V' && !m.drop ? 1 : 0, lv = d => Math.max(1, Math.min(3, level + d));
     const cap = tier === 2 ? 3 : tier === 1 ? 2 : 1;
-    const maxP = { kit: Math.min(cap, lv(up - down)), tops: Math.min(cap, lv(up)), bass: Math.min(cap, lv(up)), comp: Math.min(cap, lv(up - down)), color: Math.min(cap, lv(up)), lead: cap };
+    const maxP = { kit: Math.min(cap, lv(up - down)), tops: Math.min(cap, lv(up)), bass: Math.min(cap, lv(up)), comp: Math.min(cap, lv(up - down)), color: Math.min(cap, lv(up)), lead: cap, counter: cap, harm: cap, pad: cap, menace: cap };
     let layers = layersOf(air, rep, this.song);
     if (lv(up) < 2) layers = layers.filter(l => l.part !== 'color');     // colour only from level 2
-    if (lv(up) < 3 && !m.drop) layers = layers.filter(l => !l.dbl);      // the octave double is for the full band
+    if ((lv(up) < 3 && !m.drop) || this.idx < N - 4) layers = layers.filter(l => !l.dbl);   // the octave double is for the full band, on the refrain's closed ending
+    // The song's own voices come in by section and by energy, so the arrangement grows as the song goes on:
+    //   harmony voice: the refrain is sung in harmony from level 2 (always in a DROP);
+    //   counter-melody: the pre-chorus and the refrain from level 2, the verse too once the song has come round;
+    //   pad: under the pre-chorus and the refrain from level 2, under everything at level 3;
+    //   the boss's melody: whenever the boss is up, over everything.
+    const L2 = level >= 2 || m.drop, has = { harm: part === 'R' && L2, counter: L2 && (part !== 'V' || this.cycle > 0 || level >= 3), pad: (L2 && part !== 'V') || level >= 3, menace: this.boss };
+    layers = layers.filter(l => has[l.part] === undefined || has[l.part]);
     let intro = 0;
     if (this.intro > 0) {                                                  // intro: rhythm section, then chords, then the tune
-      intro = this.intro--; layers = layers.filter(l => l.part === 'kit' || l.part === 'tops' || l.part === 'bass' || (intro === 1 && l.part === 'comp'));
+      intro = this.intro--; layers = layers.filter(l => l.part === 'kit' || l.part === 'tops' || l.part === 'bass' || (intro === 1 && l.part === 'comp') || l.part === 'menace');
       if (intro === 1) { entering = layers.filter(l => l.part === 'comp').map(l => l.g + ':comp'); enterBar = 1; }
     } else if (this.idx === 0 && this.bars === 3 && state !== 'cut') fx.crash = 1;
     if (air.style.id === this.styleId) this.styleBars++; else { this.styleId = air.style.id; this.styleBars = 1; }
     this.onAir = layers.map(l => l.g + ':' + l.part);
-    return { idx: this.idx, pos, rep, sec, table: air, layers, leave, entering, enterBar, state, level, maxP, tier, bd,
+    return { idx: this.idx, pos, rep, sec, part, cycle: this.cycle, table: air, layers, leave, entering, enterBar, state, level, maxP, tier, bd,
       feelG: air.feelG, pump: m.drop ? Math.max(0.5, air.pump) : air.pump, noBass, roll, rollKit, fx, toast, drop: !!m.drop, boss: this.boss, intro };
   }
 
@@ -113,7 +125,7 @@ export class Mixer {
   decks() {
     const a = this.air, N = g => GENRES[g].name;
     return { kit: N(a.own.kit), bass: N(a.own.bass), comp: Object.keys(a.lvl.comp).map(N), tops: Object.keys(a.lvl.tops).map(N), color: N(a.own.color),
-      lead: N(a.lead[Math.max(0, this.idx) >> 2 & 3].g), style: a.style, styleBars: this.styleBars, phrase: Math.max(0, this.idx) & 3, level: this.level,
+      lead: N(a.lead[this.song ? this.song.leadSlot(Math.max(0, this.idx) >> 2) : Math.max(0, this.idx) >> 2 & 3].g), part: this.song ? this.song.partOf(Math.max(0, this.idx)) : 'R', style: a.style, styleBars: this.styleBars, phrase: Math.max(0, this.idx) & 3, level: this.level,
       pending: this.pend ? (this.pend.kit ? 'DRUMS > ' + N(this.pend.kit) : 'BASS > ' + N(this.pend.bass)) : null };
   }
 }

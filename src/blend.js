@@ -6,6 +6,7 @@
 // hats and chords are layered at equal power; the tune is traded phrase by phrase; the smallest seat adds its
 // colour. Two genres that both hold a real share form a named hybrid with its own signature devices.
 import { GENRES } from './genres/index.js';
+import { harmOf } from './layers.js';
 
 const SEAT = 0.08, STAY = 0.05, ZONE_IN = 0.30, ZONE_OUT = 0.26;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -141,12 +142,22 @@ export function tempoOf(mix) {
 const leadInst = (song, g, i) => (song ? song.band(g) : GENRES[g].inst).lead[i];
 export function layersOf(T, rep, song) {
   const L = [{ g: T.own.kit, part: 'kit', lvl: 1 }, { g: T.own.bass, part: 'bass', lvl: 1 }];
-  const ld = T.lead[rep & 3];
+  const slot = song ? song.leadSlot(rep) : rep & 3, ld = T.lead[slot];
   L.push({ g: ld.g, part: 'lead', lvl: 1, inst: leadInst(song, ld.g, ld.alt ? 1 : 0), ig: ld.g, ii: ld.alt ? 1 : 0 });
   let k = 0; for (const g in T.lvl.comp) L.push({ g, part: 'comp', lvl: T.lvl.comp[g], onlyP: k++ ? 1 : 3 });   // the weaker layer plays its core only
   k = 0; for (const g in T.lvl.tops) L.push({ g, part: 'tops', lvl: T.lvl.tops[g], onlyP: k++ ? 1 : 3 });
   L.push({ g: T.own.color, part: 'color', lvl: T.lvl.color });
   if (ld.dbl) { const ii = ld.dbl === ld.g ? 1 : 0; L.push({ g: ld.g, part: 'lead', lvl: 0.5, inst: leadInst(song, ld.dbl, ii), ig: ld.dbl, ii, oct: -12, dbl: 1 }); }
+  // The song's own voices (layers.js). They are always offered; the mixer decides bar by bar which ones play.
+  // The counter-melody goes to another class's lead player when the band has one, else to the leader's second.
+  if (song) {
+    const mine = leadInst(song, ld.g, ld.alt ? 1 : 0), og = (T.lead.find(x => x.g !== ld.g) || ld).g;
+    let ci = leadInst(song, og, og === ld.g ? (ld.alt ? 0 : 1) : 0); if (ci === mine) ci = song.band(og).color;
+    L.push({ g: og, part: 'counter', lvl: 1, inst: ci });
+    if (!T.dev.some(d => d[0] === 'thirds')) L.push({ g: ld.g, part: 'harm', lvl: 1, inst: mine });   // (a hybrid with the thirds device already sings in harmony)
+    L.push({ g: T.own.color, part: 'pad', lvl: 1, inst: song.padInst });
+    L.push({ g: ld.g, part: 'menace', lvl: 1, inst: song.menaceInst });
+  }
   return L;
 }
 
@@ -231,6 +242,13 @@ const TARGET = {   // which layer a device rewrites
 const DEVCACHE = new WeakMap();
 // The events a layer plays in one bar: the genre's cached stem, rewritten by the hybrid's devices and patch swaps.
 export function layerEvents(song, T, L, idx, beats, unit) {
+  if (L.part === 'counter' || L.part === 'pad' || L.part === 'menace') return song.extra(idx, beats, unit, L.part);
+  if (L.part === 'harm') {
+    let C = DEVCACHE.get(song); if (!C) DEVCACHE.set(song, C = new Map());
+    const key = [song.wrap(idx), beats, unit, song.variant || '', L.g, 'harm'].join(':'); let ev = C.get(key);
+    if (!ev) C.set(key, ev = harmOf(song.stem(idx, beats, unit, L.g, 'lead'), song.frame(idx, beats, unit)));
+    return ev;
+  }
   const base = song.stem(idx, beats, unit, L.g, L.part);
   const devs = T.dev.filter(d => DEVICES[d[0]] && TARGET[d[0]](L, d[1])), sw = T.swap && T.swap[L.g] && T.swap[L.g][L.part];
   if (!devs.length && !sw) return base;

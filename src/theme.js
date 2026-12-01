@@ -44,11 +44,13 @@ const CHORDAL = ['arp', 'pendulum', 'dip'], WIDE = ['leapfill', 'arp', 'pendulum
 // H (hold the group head, then rest), U (climb to the note the peak is reached from: the bar before the peak
 // has no rest), P (the peak: held, then the hook's contour falling from the top note).
 // Bar 3 of every phrase is the cadence. Every A phrase states x on at least two bar heads.
+// A is the refrain (the hook), B the pre-chorus that climbs to the peak, V the verse: it leads with the answer
+// figure, so it is made of the song's own material and still never sounds like the refrain.
 const GRAM = {
-  sentence: { A: ['xy', 'xH', 'xx'], B: ['yy', 'yU', 'Px'] },   // idea, idea again, fragments, cadence
-  period: { A: ['xy', 'yH', 'xy'], B: ['yx', 'yU', 'Py'] },     // antecedent, consequent
-  echo: { A: ['xx', 'yH', 'xy'], B: ['Xy', 'XU', 'Py'] },       // the hook answers itself; the bridge inverts it
-  call: { A: ['xH', 'xy', 'yx'], B: ['yY', 'yU', 'Px'] },       // a call, a breath, then the full reply
+  sentence: { A: ['xy', 'xH', 'xx'], B: ['yy', 'yU', 'Px'], V: ['yx', 'yH', 'yX'] },   // idea, idea again, fragments, cadence
+  period: { A: ['xy', 'yH', 'xy'], B: ['yx', 'yU', 'Py'], V: ['yx', 'yH', 'yX'] },     // antecedent, consequent
+  echo: { A: ['xx', 'yH', 'xy'], B: ['Xy', 'XU', 'Py'], V: ['yX', 'yH', 'Xy'] },       // the hook answers itself; the bridge inverts it
+  call: { A: ['xH', 'xy', 'yx'], B: ['yY', 'yU', 'Px'], V: ['yH', 'yx', 'Yx'] },       // a call, a breath, then the full reply
 };
 const ARCH = [[0, 2, 4], [4, 2, 0], [0, 3, 1], [3, 0, 2], [1, 4, 2], [2, 0, 3], [0, 1, 3], [3, 1, 0]];
 const BARCH = [[-6, -3], [-5, -3], [-5, -2], [-4, -2]];           // bridge bar heads relative to the peak: the bridge only climbs
@@ -59,11 +61,11 @@ const semOf = (sc, base, r) => { const k = base + r; return 12 * Math.floor(k / 
 // The augmented second: two ranks next door whose pitches are three semitones apart. th.sc holds each bar's
 // scale in the mode the song was composed in; the boss variant has its gaps on the same ranks.
 // augOf(th)(i, a, b[, j]) asks about rank a in bar i against rank b in bar j.
-const augOf = th => (i, a, b, j = i) => Math.abs(a - b) === 1 && Math.abs(semOf(th.sc[i & 15], th.base, a) - semOf(th.sc[j & 15], th.base, b)) === 3;
+const augOf = th => (i, a, b, j = i) => Math.abs(a - b) === 1 && Math.abs(semOf(th.sc[i % th.len], th.base, a) - semOf(th.sc[j % th.len], th.base, b)) === 3;
 const ctOf = (base, deg, r) => { const d = (((base + r - deg) % 7) + 7) % 7; return d === 0 || d === 2 || d === 4; };
 export const ctAt = (th, idx, r) => ctOf(th.base, th.deg[idx], r);
-// The tune's highest note is the top chord tone of bar 10 and is reached from a chord tone of bar 9. True when
-// the third under it is one (d9, d10: the chord degrees of the two bars; base as in composeTheme's plan), so
+// The tune's highest note is the top chord tone of bar 6 and is reached from a chord tone of bar 5. True when
+// the third under it is one (d9, d10: the chord degrees of those two bars; base as in composeTheme's plan), so
 // the harmony can be laid out for the climb (music.js does, where its chord pools leave a choice).
 export const climbsByThird = (base, d9, d10) => { let p = RMAX; while (!ctOf(base, d10, p)) p--; return ctOf(base, d9, p - 2); };
 // cheap integer hash -> [0, 1): the dialect's dice. Keyed by phrase position, never by bar index, so a
@@ -129,8 +131,10 @@ function figure(isCT, f, start, lo, hi, leap, dir, bounce, aug, clean) {
   return res.every((r, j) => j === 0 || (r >= lo && r <= hi)) ? res : null;   // the start is the caller's choice
 }
 
-// plan = { deg: [16 chord degrees, 0..6], base: degree index of rank 0, sc: [16 scales, semitones] }. sc may
-// be left out (then no scale step is an augmented second). R is the song's theme rng.
+// plan = { deg: [12 or 16 chord degrees, 0..6], base: degree index of rank 0, sc: [as many scales, semitones],
+// len: 12 | 16 }. sc may be left out (then no scale step is an augmented second). R is the song's theme rng.
+// The song is verse (bars 0-3), pre-chorus (4-7, the peak on bar 6), refrain (8-11 closed in a 12-bar song; in a
+// 16-bar song 8-11 open and 12-15 the same phrase with the closed ending).
 export function composeTheme(R, plan) {
   const { deg, base } = plan, pick = a => a[Math.floor(R() * a.length)];
   const shape = () => { let r = R() * SHAPE_SUM; for (const k of SHAPES) { r -= SHAPE_W[k]; if (r < 0) return k; } return SHAPES[0]; };
@@ -152,15 +156,16 @@ export function composeTheme(R, plan) {
   // a perfect fourth or fifth (never a step, or the peak would not clear what came before it). If the top chord
   // tone can only be reached by a tritone or worse, the next one down is the peak.
   const semP = (i, r) => semOf((plan.sc && plan.sc[i]) || NOGAP, base, r);
-  const reach = pk => { let end = null, ec = 99; for (let r = pk - 2; r >= pk - 5 && r >= 0; r--) if (ct(9, r)) { const d = semP(10, pk) - semP(9, r), c = d <= 4 ? 0 : d === 5 ? 1 : d === 7 ? 2 : d === 6 ? 6 : 8; if (c < ec) { ec = c; end = r; } } return [ec, end]; };
-  let peak = RMAX; while (!ct(10, peak)) peak--;
-  if (reach(peak)[0] > 2) { let p2 = peak - 1; while (!ct(10, p2)) p2--; if (reach(p2)[0] <= 2) peak = p2; }
+  const N = plan.len === 12 ? 12 : 16, PK = 6;
+  const reach = pk => { let end = null, ec = 99; for (let r = pk - 2; r >= pk - 5 && r >= 0; r--) if (ct(PK - 1, r)) { const d = semP(PK, pk) - semP(PK - 1, r), c = d <= 4 ? 0 : d === 5 ? 1 : d === 7 ? 2 : d === 6 ? 6 : 8; if (c < ec) { ec = c; end = r; } } return [ec, end]; };
+  let peak = RMAX; while (!ct(PK, peak)) peak--;
+  if (reach(peak)[0] > 2) { let p2 = peak - 1; while (!ct(PK, p2)) p2--; if (reach(p2)[0] <= 2) peak = p2; }
   const capA = peak - 3, capB = peak - 1, capU = peak - 2, end = reach(peak)[1];
-  const th = { x, y, gram, leap, pickup, lean, link, arch, peak, capA, capB, base, deg: deg.slice(), sc: deg.map((d, i) => (plan.sc && plan.sc[i]) || NOGAP), bars: new Array(16), bounced: 0, plain: 0 };   // bounced / plain count the bars that needed a last resort
+  const th = { x, y, gram, leap, pickup, lean, link, arch, peak, capA, capB, base, len: N, pk: PK, deg: deg.slice(0, N), sc: deg.slice(0, N).map((d, i) => (plan.sc && plan.sc[i]) || NOGAP), bars: new Array(N), bounced: 0, plain: 0 };   // bounced / plain count the bars that needed a last resort
   const augAt = augOf(th);
   const turnL = rh => { const k = rh.indexOf('L'); return rh.slice(k) + rh.slice(0, k); };
-  const PK = { rh: turnL(x.rh), shape: x.shape, dir: -1 };      // the peak cell: the hook's rhythm turned so that its long note comes first
-  const figOf = sym => (sym === 'P' ? { f: PK, dir: -1 } : { f: sym === 'x' || sym === 'X' ? x : y, dir: (sym === 'X' || sym === 'Y' ? -1 : 1) * (sym === 'x' || sym === 'X' ? x : y).dir });
+  const PKF = { rh: turnL(x.rh), shape: x.shape, dir: -1 };     // the peak cell: the hook's rhythm turned so that its long note comes first
+  const figOf = sym => (sym === 'P' ? { f: PKF, dir: -1 } : { f: sym === 'x' || sym === 'X' ? x : y, dir: (sym === 'X' || sym === 'Y' ? -1 : 1) * (sym === 'x' || sym === 'X' ? x : y).dir });
   const cts = (i, lo, hi) => { const o = []; for (let r = lo; r <= hi; r++) if (ct(i, r)) o.push(r); return o; };
   const near = (list, t) => list.slice().sort((a, b) => Math.abs(a - t) - Math.abs(b - t) || a - b);
   // what an interval of d ranks between two successive notes costs: a step is free, a third cheap, a repeated
@@ -257,25 +262,40 @@ export function composeTheme(R, plan) {
   const open = i => cts(i, 0, RMAX).filter(r => (((base + r - deg[i]) % 7) + 7) % 7 !== 0);   // third or fifth of the dominant
   const root = i => cts(i, 0, RMAX).filter(r => (((base + r - deg[i]) % 7) + 7) % 7 === 0);
 
-  const G = GRAM[gram], tA = arch.map(a => Math.min(capA - 1, a + b0)), B = th.bars;
-  // A1: open ending on bar 3. Bars are built backwards so each one knows the head it leads to.
-  B[3] = cadence(3, open(3), tA[2] - 1, capA);
-  B[2] = build(2, G.A[2], tA[2], B[3].head, capA);
-  B[1] = build(1, G.A[1], tA[1], B[2].head, capA, { avoid: B[2].head });
-  B[0] = build(0, G.A[0], tA[0], B[1].head, capA, { avoid: B[1].head, before: [3, B[3].head] });
-  // A2 = A1 with the second ending: dominant on bar 6, the tonic root held on bar 7
-  B[7] = cadence(7, root(7), tA[2] - 1, capA, B[0].head);                      // bar 15 is this bar again, and leads back to bar 0
-  B[6] = build(6, G.A[2], tA[2], B[7].head, capA, { after: B[1].a.seq[B[1].a.seq.length - 1] });
-  B[5] = build(5, G.A[1], tA[1], B[6].head, capA, { like: B[1] });
-  B[4] = build(4, G.A[0], tA[0], B[5].head, capA, { like: B[0] });
-  // B: off the tonic, climbing to the peak on bar 10, then down to an open cadence.
-  B[11] = cadence(11, open(11), peak - 4, capB, B[4].head);
-  B[10] = build(10, G.B[2], peak, B[11].head, capB, { fixed: peak });          // only the head may touch the peak
-  // bar 9 ends on the note the peak is reached from
-  B[9] = build(9, G.B[1], peak + barch[1], end, capU, { end });
-  B[8] = build(8, G.B[0], peak + barch[0], B[9].head, capU, { avoid: B[9].head, under: B[9].head, before: [7, B[7].head] });
-  // A3 = A2 (the mixer plays it as the tutti)
-  for (let i = 0; i < 4; i++) B[12 + i] = B[4 + i];
+  const G = GRAM[gram], tA = arch.map(a => Math.min(capA - 1, a + b0)), B = th.bars, lastOf = b => b.a.seq[b.a.seq.length - 1];
+  // the verse sits lower than the refrain and walks the same arch from another corner
+  const capV = Math.max(4, capA - 1), tV = [arch[2], arch[0], arch[1]].map(a => Math.max(0, Math.min(capV - 1, a + b0 - 1)));
+  const R0 = 8;
+  if (N === 16) {
+    // the refrain, first ending: open on bar 11. Bars are built backwards so each one knows the head it leads to.
+    B[11] = cadence(11, open(11), tA[2] - 1, capA);
+    B[10] = build(10, G.A[2], tA[2], B[11].head, capA);
+    B[9] = build(9, G.A[1], tA[1], B[10].head, capA, { avoid: B[10].head });
+    B[8] = build(8, G.A[0], tA[0], B[9].head, capA, { avoid: B[9].head, before: [11, B[11].head] });
+  }
+  // the verse: an open ending on bar 3
+  B[3] = cadence(3, open(3), tV[2] - 1, capV);
+  B[2] = build(2, G.V[2], tV[2], B[3].head, capV);
+  B[1] = build(1, G.V[1], tV[1], B[2].head, capV, { avoid: B[2].head });
+  B[0] = build(0, G.V[0], tV[0], B[1].head, capV, { avoid: B[1].head });
+  // the refrain's closed ending: the dominant, then the tonic root held on the last bar, which leads back to the verse
+  const Z = N - 4;
+  B[Z + 3] = cadence(Z + 3, root(Z + 3), tA[2] - 1, capA, B[0].head); B[Z + 3].closed = true;
+  if (N === 16) {
+    B[14] = build(14, G.A[2], tA[2], B[15].head, capA, { after: lastOf(B[9]) });
+    B[13] = build(13, G.A[1], tA[1], B[14].head, capA, { like: B[9] });
+    B[12] = build(12, G.A[0], tA[0], B[13].head, capA, { like: B[8] });
+  } else {
+    B[10] = build(10, G.A[2], tA[2], B[11].head, capA);
+    B[9] = build(9, G.A[1], tA[1], B[10].head, capA, { avoid: B[10].head });
+    B[8] = build(8, G.A[0], tA[0], B[9].head, capA, { avoid: B[9].head });
+  }
+  // the pre-chorus: off the tonic, climbing to the peak on bar 6, then down to an open cadence before the refrain
+  B[7] = cadence(7, open(7), peak - 4, capB, B[R0].head);
+  B[PK] = build(PK, G.B[2], peak, B[7].head, capB, { fixed: peak });           // only the head may touch the peak
+  // bar 5 ends on the note the peak is reached from
+  B[5] = build(5, G.B[1], peak + barch[1], end, capU, { end });
+  B[4] = build(4, G.B[0], peak + barch[0], B[5].head, capU, { avoid: B[5].head, under: B[5].head, before: [3, B[3].head] });
   return th;
 }
 
@@ -317,8 +337,8 @@ function alloc(rh, P, half) {
 // cadence note, pk = the peak. d is the full written length; rests are the gaps. Onsets and lengths are whole
 // pulses in /4 and whole or half pulses in /8 (o is 0 or 0.5 either way).
 export function themeBar(song, idx, beats, unit) {
-  const th = song.theme; idx = ((idx % 16) + 16) % 16;
-  const bar = th.bars[idx], T = th.bars[(idx + 1) % 16].head;
+  const th = song.theme, LEN = th.len; idx = ((idx % LEN) + LEN) % LEN;
+  const bar = th.bars[idx], T = th.bars[(idx + 1) % LEN].head;
   const { groups, accents, ppb } = song.meter(beats, unit), N = beats * ppb, half = ppb === 1;
   const isCT = r => ctAt(th, idx, r), cap = bar.cap, lean = th.lean, ns = [];
   const augAt = augOf(th), aug = (a, b) => augAt(idx, a, b), augX = (a, b) => augAt(idx, a, b, idx + 1);   // inside the bar; into the next head
@@ -332,14 +352,15 @@ export function themeBar(song, idx, beats, unit) {
     if (ppb === 2) full = Math.min(4, N - 2); else { for (const g of groups) { if (full + g > 4) break; full += g; } if (!full) full = Math.min(groups[0], 4); }
     const minRest = N < 4 ? 1 : ppb === 1 && N >= 7 ? 3 : 2;
     let K = Math.min(th.pickup, N >= 8 ? 2 : N >= 5 ? 1 : 0), s = Math.sign(T - bar.head) || lean;
+    if (song.keyEdge && song.keyEdge(idx)) K = 0;                     // the next phrase is in another key: no pickup leads across
     while (K > 0 && heads.has(N - K)) K--;                            // a pickup never starts on a group head
     let hold = Math.max(1, Math.min(full, N - minRest - K, N - (N >= 4 ? 2 : 1)));
-    if ((idx & 7) !== 7 && hold > 2) hold--;
+    if (!bar.closed && hold > 2) hold--;
     add(0, hold, bar.head, 1, { c: 1, gap: 1 });
     // The pickup belongs to the next phrase (so it may use that bar's register): the longest stepwise run into
     // the next head that fits, from the cadence note's side for choice. It never steps across an augmented
     // second; where no step is left at all, one chord tone of this bar a third or a fourth from that head.
-    const capP = Math.max(cap, th.bars[(idx + 1) % 16].cap);
+    const capP = Math.max(cap, th.bars[(idx + 1) % LEN].cap);
     const fits = (d, k) => { if (aug(bar.head, T - d * k)) return false; for (let j = k; j >= 1; j--) { const r = T - d * j; if (r < 0 || r > capP || (j > 1 ? aug(r, T - d * (j - 1)) : augX(r, T))) return false; } return true; };   // (not even from the held note, across the breath)
     let run = null;
     for (let k = K; k >= 1 && !run; k--) for (const d of [s, -s]) if (fits(d, k)) { run = [d, k]; break; }
@@ -352,7 +373,7 @@ export function themeBar(song, idx, beats, unit) {
     for (const c of cells) {
       if (c === A) {
         let lens = alloc(bar.a.rh, c.len, half);
-        if (idx === 10 && lens[0] < 2) lens = [c.len];                // the peak is held two pulses or more, in a short cell alone
+        if (idx === th.pk && lens[0] < 2) lens = [c.len];                // the peak is held two pulses or more, in a short cell alone
         lay(c, bar.a, lens); for (const n of ns) n.hk = 1;           // the hook cell: its rhythm is the tune's signature
       } else if (c === B && bar.up != null) {
         // the climb into the peak: the cell's head, then passing notes up to the last pulse, which carries bar.up
@@ -416,7 +437,7 @@ export function themeBar(song, idx, beats, unit) {
       // head's neighbour when that is no more than a third from the note before it; a line that is further
       // away lands on a chord tone between the two instead, so the leap is not just moved one note back.
       // (an augmented second or a tritone into the next head is no way to cross a barline)
-      const triX = r => Math.abs(semOf(th.sc[idx], th.base, r) - semOf(th.sc[(idx + 1) & 15], th.base, T)) === 6;
+      const triX = r => Math.abs(semOf(th.sc[idx], th.base, r) - semOf(th.sc[(idx + 1) % LEN], th.base, T)) === 6;
       const gap = Math.abs(T - z.r), bad = augX(z.r, T) || triX(z.r), ok = r => r >= 0 && r <= cap && !augX(r, T) && !triX(r);
       const swap = z.len <= 1 && !z.fx, from = swap ? pv : z.r;       // the note the new last note is reached from
       const L = ns.length - (swap ? 1 : 0), wob = r => L > 2 && r === ns[L - 2].r && from === ns[L - 3].r && r !== from;    // it would only go back and forth
@@ -439,7 +460,7 @@ export function themeBar(song, idx, beats, unit) {
   const out = [];
   for (const a of ns) {
     const o = { beat: Math.floor(a.p / ppb), o: (a.p % ppb) / ppb, d: a.len / ppb, n: song.pitchAt(idx, a.r), s: a.fx ? 1 : 0 };
-    if (a.c) o.c = 1; if (idx === 10 && a.p === 0) o.pk = 1;
+    if (a.c) o.c = 1; if (idx === th.pk && a.p === 0) o.pk = 1;
     out.push(o);
   }
   return out;
@@ -479,7 +500,7 @@ export function dialect(notes, P, ctx) {
   const pit = k => tonic + 12 * Math.floor(k / 7) + sc[((k % 7) + 7) % 7];
   const isCT = k => chord.pcs.includes(sc[((k % 7) + 7) % 7]);
   const hiK = ctx.cap != null ? kOf(ctx.cap) : 999, loK = ctx.lo != null ? kOf(ctx.lo) : -999, top = ctx.peak != null ? ctx.peak : 999;
-  const ph = (ctx.sec === 'B' ? 4 : 0) + (ctx.pos | 0), u = (a, salt) => unit(seed, ph, a, salt);
+  const ph = (ctx.part === 'V' ? 8 : ctx.sec === 'B' ? 4 : 0) + (ctx.pos | 0), u = (a, salt) => unit(seed, ph, a, salt);
   const ag = (a, b) => Math.abs(a - b) === 1 && Math.abs(pit(a) - pit(b)) === 3;      // an augmented second is not a step
   const clean = (a, path, b) => { let p = a; for (const k of path) { if (ag(p, k)) return false; p = k; } return !ag(p, b); };
   // upper neighbour, unless it would top the cap or lie across an augmented second (then the lower one, or none)

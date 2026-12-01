@@ -96,7 +96,7 @@ export class RunScene extends Phaser.Scene {
     // hp
     box(g, L, 32 + top, 132, 14, 0x2a1020, C.ink);
     const hpq = Math.max(0, p.hp / s.maxHp); g.fillStyle(hpq < 0.3 ? 0xff3050 : 0xe0425e, 1); g.fillRect(L + 2, 34 + top, 128 * hpq, 10); g.fillStyle(0xffffff, 0.25); g.fillRect(L + 2, 34 + top, 128 * hpq, 3);
-    h.meter.setText(run.meter); h.bpm.setText(run.bpm() + ' BPM').setX(L + h.meter.width + 4); this.styleTick(h, run);
+    h.meter.setText(run.meter); h.bpm.setText(run.bpm() + ' BPM' + (this._dk && this._dk.part ? '  ' + (run.stage.boss ? 'BOSS' : { V: 'VERSE', B: 'BUILD', R: 'REFRAIN' }[this._dk.part]) : '')).setX(L + h.meter.width + 4); this.styleTick(h, run);
     h.hp.setText(`${Math.ceil(p.hp)}/${s.maxHp}${run.shield ? '  +' + run.shield + ' SHIELD' : ''}`); h.lvl.setText('LV ' + run.level); h.gold.setText(String(run.gold));
     h.time.setText(st.boss ? 'BOSS' : st.bossDone ? 'CLEAR' : fmtTime(Math.max(0, st.dur - st.t))); h.time.setColor(st.boss ? C.red : C.text);
     h.stage.setText(`STAGE ${st.n + 1}  ${st.biome.name}${run.volume ? '  VOL ' + run.volume : ''}`);

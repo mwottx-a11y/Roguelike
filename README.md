@@ -68,11 +68,20 @@ Slots come from the Extra Slot tome, the Bigger Wheel upgrade, and the character
 **Music.** Every stage gets a new song, and every genre plays that same song.
 
 - `src/music.js` composes it from a seed: key (never the key of either of the last two songs), mode
-  (each genre has three or four), a 16-bar AABA chord plan with open and closed
-  cadences, one clave, and (`src/theme.js`) one tune with a real hook: two short figures stated,
-  restated and answered, a held note and a breath at the end of each phrase, and a single highest note
-  that arrives once, in the bridge, climbed into and held. The tune is the same in every meter and
-  every genre: 6/8 keeps the hook's long-against-short rhythm by splitting a pulse, 3/4 gets a pickup.
+  (each genre has three or four) and a form of 12 or 16 bars: a verse (4 bars), a pre-chorus (4 bars,
+  never on the tonic, ending on the dominant) and the refrain, once with a closed ending (12 bars) or
+  twice, open and then closed (16 bars). The chords run through the whole song (the verse has a
+  progression of its own), with one clave. Three songs in four lift the refrain into its own key, 2 or 3
+  semitones up, and drop back for the verse.
+- `src/theme.js` writes one tune over that form, with a real hook: two short figures; the refrain states
+  the hook and comes back the same every time, the verse leads with the answer figure in a lower
+  register, and the pre-chorus climbs to a single highest note, held, on its third bar. A held note and a
+  breath end each phrase. The tune is the same in every meter and every genre: 6/8 keeps the hook's
+  long-against-short rhythm by splitting a pulse, 3/4 gets a pickup.
+- `src/layers.js` writes the song's own extra voices, which any genre's players can take: a
+  counter-melody that holds a guide tone while the tune moves and answers it with a figure of its own
+  while the tune holds or rests; a harmony voice a third to a sixth under the tune as the genre plays
+  it; a held pad; and the boss's melody.
 - `src/genres/` holds one pack per genre. A pack writes five stems for any bar (kit, hats and
   percussion, bass, chords, a colour layer) and names a dialect for playing the tune (running eighths
   for baroque, long gliding notes for synthwave, clipped stabs for funk, and so on). Four dialects also
@@ -89,8 +98,15 @@ Slots come from the Extra Slot tome, the Bigger Wheel upgrade, and the character
   Bossa Nova, Darksynth ...), each with its own signature device.
 - `src/mixer.js` is the DJ. New hats, chords and colours come in at once through a filter; a change of
   drummer or bassist waits for the next phrase, with a build bar and a crash on the landing; a new
-  meter, a boss or a DROP is a hard cut. Energy follows the stage and your kill rate, the bridge thins
-  out and the last A is the full band. During a DROP the band holds its tempo and the wheel plays
+  meter, a boss or a DROP is a hard cut. Energy follows the stage and your kill rate; the verse is the
+  thin section and the refrain the full band. The song's own voices come in by section: the pre-chorus
+  adds the counter-melody and the pad, the refrain is sung in harmony over both, and from the second time
+  round the verse keeps the counter-melody. The leader's main player states the refrain, another class (or
+  the leader's second player) takes the verse, and the smallest class the pre-chorus. A DROP jumps to the
+  refrain's closing phrase. When the boss arrives the song turns to a minor mode (major to minor, minor to
+  a darker minor) in a key a step away, and the boss's own melody is layered over it: slow, in octaves,
+  leaning on the mode's half steps and walking by step into each bar. The HUD shows the section next to
+  the tempo. During a DROP the band holds its tempo and the wheel plays
   double time over it (`DROP_HOLD` in `mixer.js` switches back to the old doubling); the floor is a
   kick on every beat in /4 and on the group heads in /8.
 - `src/synth.js` makes the sound: 57 patches (pianos, guitars, reeds, brass, pipes, steel pan, choirs,
@@ -123,8 +139,8 @@ collection (menu, RUNES, SHOW STYLES), where found styles can be put on as menu 
 Adding `?soundcheck=1` to the URL makes every style playable there, in each meter.
 
 `node tools/musictest.mjs` runs the music checks (theory rules, the pack contract, the allocator, the
-mixer simulation, the whole engine on a fake audio context, and a regression check for every defect
-found in review). `node tools/score.mjs --genre funk
+mixer simulation, the song's form, keys and extra voices, the whole engine on a fake audio context, and
+a regression check for every defect found in review). `node tools/score.mjs --genre funk
 --parts kit,bass,lead --meter 4/4 --seed 7` prints the music as a text score.
 
 Progression: Echoes buy 20 permanent upgrade tracks (98 ranks), 9 characters, new runes;
@@ -145,7 +161,7 @@ speed per step; winning at your highest Volume unlocks the next and selects it.
 | `src/data.js` | runes, relics, enemies, biomes, meta upgrades, feats |
 | `src/world.js` | three.js renderer |
 | `src/sprites.js` | procedural pixel-art atlas |
-| `src/music.js`, `src/theme.js` | procedural composer: harmony, clave, the tune (pure data) |
+| `src/music.js`, `src/theme.js`, `src/layers.js` | procedural composer: form, keys, harmony, clave, the tune, the counter-melody and the boss's melody (pure data) |
 | `src/genres/` | one arrangement pack per genre |
 | `src/blend.js`, `src/mixer.js` | who plays which stem; phrase-locked transitions and energy |
 | `src/synth.js`, `src/audio.js` | voices and drum kits; the mixing desk, clock and sound effects |

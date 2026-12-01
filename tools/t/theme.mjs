@@ -9,6 +9,7 @@ const IDS = Object.keys(GENRES), PARTS = ['kit', 'tops', 'bass', 'comp', 'color'
 const SEVEN = [[2, 4], [3, 4], [4, 4], [5, 4], [5, 8], [6, 8], [7, 8]];           // the meters the identity gate names
 const GAME = [[3, 4], [4, 4], [5, 4], [6, 8]];
 const ALL = []; for (const u of [4, 8]) for (let b = 1; b <= 8; b++) ALL.push([b, u]);
+const PKB = 6;   // the tune's peak: the third bar of the pre-chorus
 const SONGS = 96, mk = (seed, variant) => { const s = new Song(seed, [[IDS[seed % 8], 1]]); if (variant) s.setVariant(variant); return s; };
 const pcOf = (f, n) => (((n - f.tonic) % 12) + 12) % 12, inScale = (f, n) => f.chord.scale.includes(pcOf(f, n)), isCT = (f, n) => f.chord.pcs.includes(pcOf(f, n));
 const flat = ev => { const out = []; ev.forEach((l, b) => l.forEach(e => out.push({ ...e, beat: b, t: b + e.o }))); return out; };
@@ -48,7 +49,7 @@ export default async function (t) {
     for (const k of ['idx', 'sec', 'pos', 'rep', 'beats', 'unit', 'ppb', 'groups', 'accents', 'lastAcc', 'backbone', 'tonic', 'chord', 'next', 'voicing', 'bassRoot', 'nextBassRoot', 'clave', 'theme', 'holes', 'rune']) t.ok(f[k] !== undefined && f[k] !== null, 'frame.' + k);
     for (const k of ['deg', 'root', 'tones', 'pcs', 'scale', 'sev']) t.ok(f.chord[k] !== undefined, 'frame.chord.' + k);
     t.ok(Object.isFrozen(f) && Object.isFrozen(f.theme) && Object.isFrozen(f.theme[0]) && Object.isFrozen(f.chord), 'frames are frozen');
-    t.ok(a.frame(16, 4, 4) === f && a.frame(-16, 4, 4) === f, 'frame index wraps at 16 and is cached');
+    t.ok((a.len === 12 || a.len === 16) && a.frame(a.len, 4, 4) === f && a.frame(-a.len, 4, 4) === f, 'frame index wraps at the song length and is cached');
     const st = a.stem(0, 4, 4, 'jazz', 'lead');
     t.ok(a.stem(0, 4, 4, 'jazz', 'lead') === st && Object.isFrozen(st) && Object.isFrozen(st[0]) && Object.isFrozen(st[0][0]), 'stems are cached and frozen');
     t.ok(flat(st).every(e => e.i === a.band('jazz').lead[0]) && GENRES.jazz.band.lead.some(l => l[0] === a.band('jazz').lead[0]), 'the lead patch is this song\'s jazz lead, drawn from the pack\'s pool');
@@ -66,17 +67,22 @@ export default async function (t) {
     const DOM = { aeolian: 'V', harmonic: 'V', dorian: 6, phrygian: 1, major: 4, mixolydian: 6 };
     for (let seed = 1; seed <= SONGS; seed++) for (const variant of [null, 'boss']) {
       const s = mk(seed, variant), at = `seed ${seed} ${variant || ''}`, p = s.plan, d = DOM[s.mode];
-      T.no(p.length === 16 && p[3] === d && p[6] === d && p[14] === d && p[11] === d, 'bars 3, 6, 11, 14 are the dominant', at);
-      T.no(p[7] === 0 && p[15] === 0, 'bars 7 and 15 are the tonic', at);
-      T.no(p[8] !== 0 && p[9] !== 0 && p[10] !== 0 && p[11] !== 0, 'the bridge never touches the tonic chord', at);
-      T.no(p[4] === p[0] && p[5] === p[1] && p[12] === p[0] && p[13] === p[1] && PROGS[s.mode].some(g => g[0] === p[0] && g[1] === p[1] && g[2] === p[2]), 'A sections start from one progression of the mode', at);
+      const N = s.len;
+      T.no((N === 12 || N === 16) && p.length === N && s.parts.join('') === (N === 16 ? 'VBRR' : 'VBR'), 'the song is verse, pre-chorus, refrain: 12 bars, or 16 with the refrain twice', at);
+      T.no(p[7] === d && p[N - 2] === d && (N === 12 || p[11] === d), 'the pre-chorus and every refrain phrase reach the dominant', at);
+      T.no(p[N - 1] === 0 && p[3] !== 0, 'the last bar is the tonic; the verse ends open, off the tonic', at);
+      T.no(p[4] !== 0 && p[5] !== 0 && p[6] !== 0 && p[7] !== 0, 'the pre-chorus never touches the tonic chord', at);
+      T.no(PROGS[s.mode].some(g => g[0] === p[8] && g[1] === p[9]) && (N === 12 || (p[12] === p[8] && p[13] === p[9] && PROGS[s.mode].some(g => g[2] === p[10]))), 'the refrain starts from one progression of the mode, both times', at);
+      T.no(PROGS[s.mode].some(g => g[0] === p[0] && g[1] === p[1] && g[2] === p[2]), 'the verse is a progression of the mode', at);
+      T.no(new Set(p.slice(0, N - 4).map((x, i) => (i >> 2) + ':' + p.slice(i & ~3, (i & ~3) + 4).join())).size >= 2 && p.slice(0, 4).join() !== p.slice(8, 12).join(), 'the progression runs through the song: the verse is not the refrain\'s four bars', at);
+      T.no(s.shift.length === N && s.shift.slice(0, 8).every(x => x === 0) && s.shift.slice(8).every(x => x === s.lift) && [0, 2, 3].includes(s.lift) && [-1, 1, 2].includes(s.bossShift), 'keys: the refrain lifts 0, 2 or 3 semitones as one block; the boss is a step away', at);
       let prev = null;
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < s.len; i++) {
         const f = s.frame(i, 4, 4), c = f.chord, v = f.voicing;
         T.no(c.tones.length === 3 && c.pcs.length === 3 && !c.pcs.includes(c.sev) && c.scale.includes(c.sev), 'chord is a triad; the seventh is offered separately and is diatonic', at + ' bar ' + i);
         T.no(c.pcs.every(x => c.scale.includes(x)) && c.scale.length === 7, 'chord tones lie in the bar\'s scale', at + ' bar ' + i);
         T.no(v.length === 3 && v.every((n, k) => n >= 55 && n <= 78 && isCT(f, n) && (k === 0 || n > v[k - 1])) && new Set(v.map(n => n % 12)).size === 3 && v[2] - v[0] <= 12, 'voicing: the full triad, close position, 55..78', at + ' bar ' + i + ' ' + v);
-        T.no(f.bassRoot >= 36 && f.bassRoot <= 47 && pcOf(f, f.bassRoot) === c.root && f.nextBassRoot >= 36 && f.nextBassRoot <= 47 && pcOf(f, f.nextBassRoot) === f.next.root, 'bassRoot and nextBassRoot are roots in 36..47', at + ' bar ' + i);
+        T.no(f.bassRoot >= 36 && f.bassRoot <= 47 && pcOf(f, f.bassRoot) === c.root && f.nextBassRoot >= 36 && f.nextBassRoot <= 47 && pcOf(s.frame(i + 1, 4, 4), f.nextBassRoot) === f.next.root, 'bassRoot and nextBassRoot are roots in 36..47', at + ' bar ' + i);
         T.no(f.next === s.frame(i + 1, 4, 4).chord, 'frame.next is the next bar\'s chord', at);
         // no bar rests on an augmented triad or a flat-five dominant; a diminished one only as ii° of the boss's darker mode
         { const t3 = c.tones[1] - c.tones[0], t5 = c.tones[2] - c.tones[0]; T.no(t5 === 7 && (t3 === 3 || t3 === 4) || (variant === 'boss' && t3 === 3 && t5 === 6 && c.deg === 1), 'every bar is a major or minor triad (the boss variant may add ii°)', at + ' bar ' + i + ' deg ' + c.deg + ' ' + c.tones); }
@@ -97,7 +103,7 @@ export default async function (t) {
       const s = mk(seed);
       for (const [b, u] of ALL) {
         const N = b * (u === 4 ? 2 : 1), cl = s.claveFor(b, u), key = b + '/' + u; (kinds[key] = kinds[key] || new Set()).add(JSON.stringify(cl));
-        for (let i = 0; i < 16; i++) {
+        for (let i = 0; i < s.len; i++) {
           const f = s.frame(i, b, u);
           T.no(JSON.stringify(f.clave) === JSON.stringify(cl[f.pos % 2]), 'frame.clave is the side for pos % 2', `seed ${seed} ${key}`);
           T.no(f.clave.length > 0 && f.clave.every((p, k) => Number.isInteger(p) && p >= 0 && p < N && (k === 0 || p > f.clave[k - 1])), 'clave pulses are ascending and inside the bar', `seed ${seed} ${key} ${f.clave}`);
@@ -123,21 +129,21 @@ export default async function (t) {
     for (let seed = 1; seed <= SONGS; seed++) {
       const s = mk(seed), th = s.theme; bounced += th.bounced; plain += th.plain; grams.add(th.gram); figs.add(th.x.rh + th.x.shape + th.x.dir + '/' + th.y.rh + th.y.shape + th.y.dir);
       // bar-head pitch is the same in every meter
-      for (let i = 0; i < 16; i++) { const h = SEVEN.map(([b, u]) => { const n = s.frame(i, b, u).theme[0]; return n.beat === 0 && n.o === 0 ? n.n : -1; }); T.no(h.every(x => x === h[0] && x > 0), 'bar-head pitch identical in 2/4, 3/4, 4/4, 5/4, 5/8, 6/8, 7/8', `seed ${seed} bar ${i}: ${h}`); }
+      for (let i = 0; i < s.len; i++) { const h = SEVEN.map(([b, u]) => { const n = s.frame(i, b, u).theme[0]; return n.beat === 0 && n.o === 0 ? n.n : -1; }); T.no(h.every(x => x === h[0] && x > 0), 'bar-head pitch identical in 2/4, 3/4, 4/4, 5/4, 5/8, 6/8, 7/8', `seed ${seed} bar ${i}: ${h}`); }
       // the hook is the same rhythm in every meter: long against short, never evened out
-      { const p4 = pat(cell0(s, 0, 4, 4)); for (const [b, u] of SEVEN) T.no(pat(cell0(s, 0, b, u)) === p4 && p4.includes('L'), 'the hook keeps its long/short pattern in every meter (2/4, 3/4, 4/4, 5/4, 5/8, 6/8, 7/8)', `seed ${seed} ${b}/${u}: ${pat(cell0(s, 0, b, u))} vs ${p4}`); }
+      { const p4 = pat(cell0(s, 8, 4, 4)); for (const [b, u] of SEVEN) T.no((pat(cell0(s, 8, b, u)) === p4 || (b === 2 && u === 4 && pat(cell0(s, 8, b, u)) === p4 + 'S')) && p4.includes('L'), 'the hook keeps its long/short pattern in every meter (2/4, 3/4, 4/4, 5/4, 5/8, 6/8, 7/8)', `seed ${seed} ${b}/${u}: ${pat(cell0(s, 8, b, u))} vs ${p4}`); }
       // ... and stays different from the answer: a bar that opens with x against one that opens with y
-      { const ix = th.bars.findIndex((B, i) => i < 10 && !B.cad && B.a.rh === th.x.rh), iy = th.bars.findIndex((B, i) => i < 10 && !B.cad && B.a.rh === th.y.rh), rh = (i, b, u) => cell0(s, i, b, u).map(n => (n.beat + n.o) + '/' + n.d).join(' ');
+      { const ix = th.bars.findIndex((B, i) => i >= 8 && !B.cad && B.a.rh === th.x.rh), iy = th.bars.findIndex((B, i) => i !== PKB && !B.cad && B.a.rh === th.y.rh), rh = (i, b, u) => cell0(s, i, b, u).map(n => (n.beat + n.o) + '/' + n.d).join(' ');
         for (const [b, u] of GAME) T.no(ix >= 0 && iy >= 0 && rh(ix, b, u) !== rh(iy, b, u), 'hook and answer have different rhythms in every game meter', `seed ${seed} ${b}/${u}: bars ${ix} and ${iy}: ${rh(ix, b, u)}`); }
       // the pickup is part of the tune: a song that has one has it before every phrase, in every game meter
-      for (const [b, u] of GAME) for (const i of [3, 7, 11, 15]) T.no((s.frame(i, b, u).theme.length > 1) === (th.pickup > 0), 'a song with a pickup has one in all four cadence bars, in 3/4, 4/4, 5/4 and 6/8 alike', `seed ${seed} ${b}/${u} bar ${i} pickup ${th.pickup}`);
-      for (let i = 0; i < 16; i++) if (i % 4 !== 3) { const m = [[4, 4, 2], [5, 4, 3], [6, 8, 3]].map(([b, u, at]) => { const n = s.frame(i, b, u).theme.find(x => x.beat === at && x.o === 0); return n && n.s ? n.n : -1; }); T.no(m.every(x => x === m[0] && x > 0), 'the second group head carries the same pitch in 4/4, 5/4 and 6/8', `seed ${seed} bar ${i}: ${m}`); }
+      for (const [b, u] of GAME) for (let i = 3; i < s.len; i += 4) T.no((s.frame(i, b, u).theme.length > 1) === (th.pickup > 0 && !s.keyEdge(i)), 'a song with a pickup has one in every cadence bar (except across a key change), in 3/4, 4/4, 5/4 and 6/8 alike', `seed ${seed} ${b}/${u} bar ${i} pickup ${th.pickup}`);
+      for (let i = 0; i < s.len; i++) if (i % 4 !== 3) { const m = [[4, 4, 2], [5, 4, 3], [6, 8, 3]].map(([b, u, at]) => { const n = s.frame(i, b, u).theme.find(x => x.beat === at && x.o === 0); return n && n.s ? n.n : -1; }); T.no(m.every(x => x === m[0] && x > 0), 'the second group head carries the same pitch in 4/4, 5/4 and 6/8', `seed ${seed} bar ${i}: ${m}`); }
       for (const [b, u] of ALL) {
         const key = b + '/' + u, game = GAME.some(m => m[0] === b && m[1] === u), seven = SEVEN.some(m => m[0] === b && m[1] === u), ppb = u === 4 ? 2 : 1;
-        const F = []; for (let i = 0; i < 16; i++) F.push(s.frame(i, b, u));
+        const F = []; for (let i = 0; i < s.len; i++) F.push(s.frame(i, b, u));
         let top = -1, topBars = new Set(), sounding = 0;
-        for (let i = 0; i < 16; i++) {
-          const f = F[i], nf = F[(i + 1) % 16], at = `seed ${seed} ${key} bar ${i}`, th0 = f.theme;
+        for (let i = 0; i < s.len; i++) {
+          const f = F[i], nf = F[(i + 1) % s.len], at = `seed ${seed} ${key} bar ${i}`, th0 = f.theme;
           T.no(th0.length > 0 && th0[0].beat === 0 && th0[0].o === 0 && th0[0].s === 1, 'every bar starts with a structural note on the downbeat', at);
           let cover = 0;
           th0.forEach((n, k) => {
@@ -163,8 +169,8 @@ export default async function (t) {
           if (f.pos === 3) {
             T.no(th0[0].c === 1 && th0[0].d * ppb >= Math.min(2, b * ppb - 1), 'cadence bar: the goal is held on the downbeat', at);
             if (b >= 2) T.no(f.holes.some(h => h.d >= 1 - 1e-9), 'cadence bar: a rest of a beat or more', at + ' ' + JSON.stringify(f.holes));
-            if (i === 7 || i === 15) T.no(pcOf(f, th0[0].n) === 0 && f.chord.root === 0, 'closed cadence: the tune lands on the tonic root', at);
-            if (i === 3 || i === 11) T.no(pcOf(f, th0[0].n) !== f.chord.root, 'open cadence: the tune ends on the third or fifth of the dominant', at);
+            if (i === s.len - 1) T.no(pcOf(f, th0[0].n) === 0 && f.chord.root === 0, 'closed cadence: the tune lands on the tonic root', at);
+            else T.no(pcOf(f, th0[0].n) !== f.chord.root, 'open cadence: the tune ends on the third or fifth of its chord', at);
           }
           if (seven && f.pos !== 3) { barlines++; const last = th0[th0.length - 1], B = (blBy[key] = blBy[key] || [0, 0]); B[1]++; if (Math.abs(nf.theme[0].n - last.n) <= 4) { smooth++; B[0]++; } }
           // the rune line: a chord tone 3..9 semitones under the sounding note, one per beat
@@ -172,34 +178,34 @@ export default async function (t) {
           for (let k = 0; k < b; k++) { const snd = th0.find(n => n.beat + n.o <= k + 1e-9 && n.beat + n.o + n.d > k + 1e-9) || th0.find(n => n.beat === k); if (snd) T.no(snd.n - f.rune[k] >= 3 && snd.n - f.rune[k] <= 9, 'rune line: 3..9 semitones under the sounding theme note', at + ` beat ${k}`); }
           for (const n of th0) { leadN++; if (n.n <= f.voicing[2]) lowLead++; }
         }
-        T.no(topBars.size === 1 && topBars.has(10), 'the highest note occurs in exactly one bar, bar 10', `seed ${seed} ${key}: bars ${[...topBars]}`);
+        T.no(topBars.size === 1 && topBars.has(PKB), 'the highest note occurs in exactly one bar, the peak bar', `seed ${seed} ${key}: bars ${[...topBars]}`);
         if (seven) {
           // the climax: prepared (bar 9 leads into it), held, struck once, and a third clear of what came before it
-          const at = `seed ${seed} ${key}`, pk = F[10].theme[0], b9 = F[9].theme, last9 = b9[b9.length - 1], up = pk.n - last9.n;
+          const at = `seed ${seed} ${key}`, pk = F[PKB].theme[0], b9 = F[PKB - 1].theme, last9 = b9[b9.length - 1], up = pk.n - last9.n;
           T.no(pk.pk === 1 && pk.beat === 0 && pk.o === 0 && pk.n === top && pk.d * ppb >= 2 - 1e-9, 'climax: the peak is the downbeat of bar 10 and lasts two pulses or more', at + ` d=${pk.d}`);
           T.no(Math.abs(last9.beat + last9.o + last9.d - b) < 1e-9, 'climax: bar 9 runs into the peak without a rest', at);
           T.no(up >= 3 && up <= 7 && up !== 6, 'climax: the peak is reached by a third, a perfect fourth or a perfect fifth (3..7 semitones, no tritone)', at + ` ${last9.n} -> ${pk.n}`);
-          let ceil = 0, hits = 0; for (const i of [8, 9]) for (const n of F[i].theme) ceil = Math.max(ceil, n.n); for (const f of F) for (const n of f.theme) if (n.n === pk.n) hits++;
+          let ceil = 0, hits = 0; for (const i of [PKB - 2, PKB - 1]) for (const n of F[i].theme) ceil = Math.max(ceil, n.n); for (const f of F) for (const n of f.theme) if (n.n === pk.n) hits++;
           T.no(pk.n - ceil >= 3, 'climax: the peak clears every note of bars 8 and 9 by three semitones or more', at + ` ceiling ${ceil}, peak ${pk.n}`);
           T.no(hits === 1, 'climax: the top pitch is struck exactly once in the loop', at + ` ${hits} times`);
-          if (b === 4 && u === 4) { climbN++; if (F[8].theme[0].n < F[9].theme[0].n && F[9].theme[0].n < pk.n) climb++; if (up <= 4) third++; }
+          if (b === 4 && u === 4) { climbN++; if (F[PKB - 2].theme[0].n < F[PKB - 1].theme[0].n && F[PKB - 1].theme[0].n < pk.n) climb++; if (up <= 4) third++; }
         }
-        if (seven) { const r = 1 - sounding / (16 * b); (restBy[key] = restBy[key] || []).push(r); T.no(r >= 0.12 - 1e-9 && r <= 0.35 + 1e-9, 'lead rests 12-35% of the loop', `seed ${seed} ${key}: ${(100 * r).toFixed(1)}%`); }
+        if (seven) { const r = 1 - sounding / (s.len * b); (restBy[key] = restBy[key] || []).push(r); T.no(r >= 0.12 - 1e-9 && r <= 0.35 + 1e-9, 'lead rests 12-35% of the loop', `seed ${seed} ${key}: ${(100 * r).toFixed(1)}%`); }
         if (!game) continue;
         // ---- the eight dialects
         const sig = {};
         for (const id of IDS) {
-          const P = GENRES[id].dialect, D = dstat[id], peakN = F[10].theme[0].n; let dtop = -1, dtopBars = new Set();
+          const P = GENRES[id].dialect, D = dstat[id], peakN = F[PKB].theme[0].n; let dtop = -1, dtopBars = new Set();
           const L = F.map((f, i) => s.stem(i, b, u, id, 'lead'));
           {
             // the climax survives every dialect: struck once, a third clear of bars 8 and 9, two pulses to itself
             const at = `seed ${seed} ${key} ${id}`, E = L.map(flat); let hits = 0, ceil = 0;
-            for (let i = 0; i < 16; i++) for (const e of E[i]) { if (e.n === peakN) hits++; if (i === 8 || i === 9) ceil = Math.max(ceil, e.n, e.on || 0); }
+            for (let i = 0; i < s.len; i++) for (const e of E[i]) { if (e.n === peakN) hits++; if (i === PKB - 2 || i === PKB - 1) ceil = Math.max(ceil, e.n, e.on || 0); }
             T.no(hits === 1, 'dialect: the top pitch is struck exactly once in the loop', at + ` (${hits} times)`);
             T.no(peakN - ceil >= 3, 'dialect: the peak clears every note and ornament pitch of bars 8 and 9 by three semitones or more', at + ` ceiling ${ceil}, peak ${peakN}`);
-            const p0 = E[10][0], sp = (E[10][1] ? E[10][1].t : b) - p0.t;
+            const p0 = E[PKB][0], sp = (E[PKB][1] ? E[PKB][1].t : b) - p0.t;
             T.no(p0.n === peakN && p0.t === 0 && sp * ppb >= 2 - 1e-9, 'dialect: the peak is the downbeat of bar 10 and nothing follows it for two pulses', at);
-            for (let i = 0; i < 16; i++) {
+            for (let i = 0; i < s.len; i++) {
               const th0 = F[i].theme, z = th0[th0.length - 1];
               if (Math.abs(z.beat + z.o + z.d - b) < 1e-9) T.no(E[i][E[i].length - 1].n === z.n, 'dialect: the note that reaches the barline is the tune\'s own (never dropped, never moved)', at + ' bar ' + i);
               (sig[id] = sig[id] || []).push(E[i].map(e => e.t + ':' + e.n).join(' '));
@@ -207,11 +213,11 @@ export default async function (t) {
               E[i].forEach((e, k) => { const pv = E[i][k - 1]; if (pv && !e.echo && !pv.echo && e.n === pv.n && e.t - pv.t <= 0.5 + 1e-9) D.again++; if (e.echo) T.no(e.p === 2 && pv && pv.n === e.n && !pv.echo && e.t - pv.t >= 1 - 1e-9 && e.n !== peakN, 'chiprock echo: p2, after a note that kept a beat or more, never on the peak', at + ' bar ' + i); });
               if (F[i].pos === 3 && E[i][0].d !== undefined) { D.cads++; const c = F[i].theme[0], e1 = E[i][1]; let room = false; for (let n = c.n - 1; n >= F[i].lo; n--) if (isCT(F[i], n) && !(F[i].theme.length === 1 ? degOf(F[i], n) >= 5 : aug2(F[i], n, F[i], F[i].theme[1].n))) room = true;   // (never an augmented second from the pickup; with no pickup, never onto the sixth or seventh degree)
                 if (c.d * ppb >= 3 - 1e-9 && room) { D.held++; if (e1 && e1.t < c.d - 1e-9 && e1.n < c.n && isCT(F[i], e1.n)) D.fall++; } }
-              if (F[i].pos !== 3 && i !== 10) { const h = F[i].theme[0], e1 = E[i][1]; if (h.d * ppb >= 2 - 1e-9) { D.twice++; if (e1 && e1.n === h.n && Math.abs(e1.t - 1 / ppb) < 1e-9) D.stab++; } }
+              if (F[i].pos !== 3 && i !== PKB) { const h = F[i].theme[0], e1 = E[i][1]; if (h.d * ppb >= 2 - 1e-9) { D.twice++; if (e1 && e1.n === h.n && Math.abs(e1.t - 1 / ppb) < 1e-9) D.stab++; } }
             }
           }
-          for (let i = 0; i < 16; i++) {
-            const f = F[i], at = `seed ${seed} ${key} bar ${i} ${id}`, ev = flat(L[i]), nextFirst = flat(L[(i + 1) % 16])[0];
+          for (let i = 0; i < s.len; i++) {
+            const f = F[i], at = `seed ${seed} ${key} bar ${i} ${id}`, ev = flat(L[i]), nextFirst = flat(L[(i + 1) % s.len])[0];
             const sN = f.theme.filter(n => n.s), sD = ev.filter(e => e.s);
             structAll += sN.length;
             sN.forEach((n, k) => { const e = sD[k]; if (e && e.n === n.n && Math.abs(e.t - (n.beat + n.o)) <= 1 / ppb + 1e-9 && sD.length === sN.length) structSame++; });
@@ -225,7 +231,7 @@ export default async function (t) {
               T.no(e.v > 0 && e.v <= 1 && [0, 1, 2, 3].includes(e.p), 'dialect: v and p are in range', at);
               if (e.o === 0 && f.accents.includes(e.beat)) T.no(isCT(f, e.n), 'dialect: strong beats are chord tones', at);
               // the written length of a note is the gap to the next onset when it is legato; articulation only shortens it
-              if (!isCT(f, e.n)) { const span = nx ? nx.t - e.t : b - e.t, next = nx ? nx.n : nextFirst.n, kind = classifyNCT(e.n, k ? ev[k - 1].n : null, next, f, nx ? f : F[(i + 1) % 16]); T.no(kind !== 'bad' && e.d <= 1 + 1e-9 && span * ppb <= 1 + 1e-9, 'dialect: a non-chord tone lasts one pulse at most and leaves by step', at + ` ${e.n} -> ${next}`); }
+              if (!isCT(f, e.n)) { const span = nx ? nx.t - e.t : b - e.t, next = nx ? nx.n : nextFirst.n, kind = classifyNCT(e.n, k ? ev[k - 1].n : null, next, f, nx ? f : F[(i + 1) % s.len]); T.no(kind !== 'bad' && e.d <= 1 + 1e-9 && span * ppb <= 1 + 1e-9, 'dialect: a non-chord tone lasts one pulse at most and leaves by step', at + ` ${e.n} -> ${next}`); }
               if (e.orn) {
                 D.orn++; const span = (nx ? nx.t : b) - e.t;
                 T.no(P.orn.includes(e.orn) && Number.isInteger(e.on) && span >= 0.5 - 1e-9, 'dialect: ornaments come from the pack\'s list, with a neighbour pitch, on notes of half a beat or more', at);
@@ -241,19 +247,19 @@ export default async function (t) {
             for (const n of sN) if (n.beat > 0 && n.o === 0 && f.accents.includes(n.beat)) { D.heads++; if (!ev.some(e => e.s && e.t === n.beat)) D.push++; }
             D.bars++;
           }
-          T.no(dtopBars.size === 1 && dtopBars.has(10), 'dialect: the highest note is still only in bar 10', `seed ${seed} ${key} ${id}: ${[...dtopBars]}`);
+          T.no(dtopBars.size === 1 && dtopBars.has(PKB), 'dialect: the highest note is still only in bar 10', `seed ${seed} ${key} ${id}: ${[...dtopBars]}`);
         }
-        { const pe = (pairEq[key] = pairEq[key] || {}); pairBars[key] = (pairBars[key] || 0) + 16;
-          for (let x = 0; x < 8; x++) for (let y = x + 1; y < 8; y++) { const k = IDS[x] + '/' + IDS[y]; pe[k] = pe[k] || 0; for (let i = 0; i < 16; i++) if (sig[IDS[x]][i] === sig[IDS[y]][i]) pe[k]++; } }
+        { const pe = (pairEq[key] = pairEq[key] || {}); pairBars[key] = (pairBars[key] || 0) + s.len;
+          for (let x = 0; x < 8; x++) for (let y = x + 1; y < 8; y++) { const k = IDS[x] + '/' + IDS[y]; pe[k] = pe[k] || 0; for (let i = 0; i < s.len; i++) if (sig[IDS[x]][i] === sig[IDS[y]][i]) pe[k]++; } }
       }
       // the hook: bars whose first group has bar 0's rhythm and contour
       {
-        const F = []; for (let i = 0; i < 16; i++) F.push(s.frame(i, 4, 4).theme.filter(n => n.beat < 2));
+        const F = []; for (let i = 0; i < s.len; i++) F.push(s.frame(i, 4, 4).theme.filter(n => n.beat < 2));
         const sg = L => L.map((n, k) => (n.beat + n.o) + '/' + n.d + (k ? Math.sign(n.n - L[k - 1].n) : '')).join(' ');
-        const same = F.filter(L => sg(L) === sg(F[0])).length; hookMin = Math.min(hookMin, same); hookSum += same;
-        T.no(same >= 4, 'the hook returns: at least 4 of 16 bars share bar 0\'s first-group rhythm and contour', `seed ${seed}: ${same}`);
-        hooks.add(sg(F[0]));
-        tunes.push(Array.from({ length: 16 }, (_, i) => s.frame(i, 4, 4).theme.map(n => (n.beat + n.o) + ':' + n.d + ':' + (n.n - s.tonic)).join(',')).join('|'));
+        const same = F.filter(L => sg(L) === sg(F[8])).length; hookMin = Math.min(hookMin, same); hookSum += same;
+        T.no(same >= (s.len === 16 ? 2 : 1) && sg(F[0]) !== sg(F[8]), 'the refrain: the hook opens it every time it comes, and the verse opens differently', `seed ${seed}: ${same}`);
+        hooks.add(sg(F[8]));
+        tunes.push(Array.from({ length: s.len }, (_, i) => s.frame(i, 4, 4).theme.map(n => (n.beat + n.o) + ':' + n.d + ':' + (n.n - s.tonic)).join(',')).join('|'));
       }
     }
     T.done();
@@ -282,9 +288,9 @@ export default async function (t) {
     for (const [b, u] of GAME) {
       const cls = new Map(), ppb = u === 4 ? 2 : 1; let big = 0, sm = 0, bl = 0;
       for (let seed = 1; seed <= 400; seed++) {
-        const s = mk(seed), F = Array.from({ length: 16 }, (_, i) => s.frame(i, b, u).theme);
+        const s = mk(seed), F = Array.from({ length: s.len }, (_, i) => s.frame(i, b, u).theme);
         const k = F.map(th0 => th0.map(n => (n.beat + n.o) * ppb + '+' + n.d * ppb).join(' ')).join('|'), c = (cls.get(k) || 0) + 1; cls.set(k, c); big = Math.max(big, c);
-        for (let i = 0; i < 16; i++) if (i % 4 !== 3) { bl++; if (Math.abs(F[(i + 1) % 16][0].n - F[i][F[i].length - 1].n) <= 4) sm++; }
+        for (let i = 0; i < s.len; i++) if (i % 4 !== 3) { bl++; if (Math.abs(F[(i + 1) % s.len][0].n - F[i][F[i].length - 1].n) <= 4) sm++; }
       }
       t.ok(big <= 12, `no 16-bar rhythm is shared by more than 3% of 400 songs in ${b}/${u} (commonest: ${big} songs, ${cls.size} distinct)`);
       t.ok(sm / bl >= 0.9, `barline interval at most 4 semitones in >= 90% of non-phrase barlines in ${b}/${u}, 400 songs (${pct(sm, bl)}%)`);
@@ -331,14 +337,15 @@ export default async function (t) {
     for (let seed = 1; seed <= SONGS; seed++) for (const variant of [null, 'boss']) {
       const s = mk(seed, variant);
       for (const [b, u] of SEVEN) {
-        const F = []; for (let i = 0; i < 16; i++) F.push(s.frame(i, b, u));
+        const F = []; for (let i = 0; i < s.len; i++) F.push(s.frame(i, b, u));
         const lines = [['theme', F.map(f => f.theme.map(n => ({ t: n.beat + n.o, n: n.n })))]];
         if (GAME.some(m => m[0] === b && m[1] === u)) for (const id of IDS) lines.push([id, F.map((f, i) => flat(s.stem(i, b, u, id, 'lead')))]);
-        for (const [name, bars] of lines) for (let i = 0; i < 16; i++) {
-          const f = F[i], nf = F[(i + 1) % 16], L = bars[i], rests = restsOf(f);
+        for (const [name, bars] of lines) for (let i = 0; i < s.len; i++) {
+          const f = F[i], nf = F[(i + 1) % s.len], L = bars[i], rests = restsOf(f);
           L.forEach((e, k) => {
             // the tune itself: every two successive notes, a rest between them or not. A dialect: wherever the tune does not rest between them.
-            const nx = L[k + 1], q = nx || bars[(i + 1) % 16][0]; if (name !== 'theme' && !joined(rests, e.t, nx ? nx.t : b)) return;
+            const nx = L[k + 1], q = nx || bars[(i + 1) % s.len][0]; if (name !== 'theme' && !joined(rests, e.t, nx ? nx.t : b)) return;
+            if (!nx && s.keyEdge(i)) return;                              // the next bar is in another key: its head is no scale neighbour of this note
             ivs++; T.no(!aug2(f, e.n, nx ? f : nf, q.n), 'no melodic interval of three semitones between scale neighbours (theme and dialects, normal and boss)', `seed ${seed}${variant ? ' boss' : ''} ${b}/${u} bar ${i} ${name}: ${e.n} -> ${q.n}`);
           });
         }
@@ -354,7 +361,7 @@ export default async function (t) {
     const T = tally(t); let shared = 0, above = 0; const worst = {};
     for (let seed = 1; seed <= 48; seed++) for (const variant of seed % 6 === 0 ? [null, 'boss'] : [null]) {
       const s = mk(seed, variant);
-      for (const [b, u] of GAME) for (let i = 0; i < 16; i++) {
+      for (const [b, u] of GAME) for (let i = 0; i < s.len; i++) {
         const f = s.frame(i, b, u), at = `seed ${seed}${variant ? ' boss' : ''} ${b}/${u} bar ${i}`, ppb = f.ppb;
         const leads = IDS.map(id => flat(s.stem(i, b, u, id, 'lead')));
         for (const id of IDS) {
@@ -390,26 +397,28 @@ export default async function (t) {
     let changed = 0, total = 0, dContour = 0, dNotes = 0;
     for (let seed = 1; seed <= SONGS; seed++) {
       const s = mk(seed), want = BOSS[s.mode];
-      for (const [b, u] of SEVEN) for (let i = 0; i < 16; i++) {
+      for (const [b, u] of SEVEN) for (let i = 0; i < s.len; i++) {
         const at = `seed ${seed} ${b}/${u} bar ${i}`;
         s.setVariant(null); const f0 = s.frame(i, b, u), l0 = IDS.map(id => flat(s.stem(i, b, u, id, 'lead')));
         s.setVariant('boss'); const f1 = s.frame(i, b, u), l1 = IDS.map(id => flat(s.stem(i, b, u, id, 'lead')));
         // the bar's scale: the mode; a 'V' bar raises the seventh and keeps a natural second; III and VII of harmonic minor are natural
         const sc = f1.chord.deg === 'V' ? MODES[want].map((x, k) => (k === 6 ? 11 : k === 1 && x === 1 ? 2 : x)) : want === 'harmonic' && (f1.chord.deg === 2 || f1.chord.deg === 6) ? MODES.aeolian : MODES[want];
-        T.no(f1 !== f0 && f1.tonic === f0.tonic && f1.chord.root === sc[f0.chord.di] && f1.chord.deg === f0.chord.deg, 'boss: same tonic and degrees, no transposition', at);
+        T.no(f1 !== f0 && f1.tonic === f0.tonic + s.bossShift && f1.chord.root === sc[f0.chord.di] && f1.chord.deg === f0.chord.deg, 'boss: same degrees, the key a step away (bossShift)', at);
+        T.no(MODES[want][2] === 3, 'boss: the mode is a minor one (a minor third over the tonic)', at);
         T.no(JSON.stringify(f1.chord.scale) === JSON.stringify(sc), 'boss: the bar\'s scale is the variant mode', at);
         T.no(f1.theme.length === f0.theme.length && f1.theme.every((n, k) => { const m = f0.theme[k]; return n.beat === m.beat && n.o === m.o && n.d === m.d && n.s === m.s; }), 'boss theme: rhythm and structure identical', at);
         T.no(f1.theme.every((n, k) => k === 0 || Math.sign(n.n - f1.theme[k - 1].n) === Math.sign(f0.theme[k].n - f0.theme[k - 1].n)), 'boss theme: contour identical', at);
-        T.no(f1.theme.every(n => inScale(f1, n.n) && Math.abs(n.n - f0.theme[f1.theme.indexOf(n)].n) <= 1), 'boss theme: every pitch in the variant scale, at most a semitone from the original', at);
+        const SH = s.bossShift;
+        T.no(f1.theme.every(n => inScale(f1, n.n) && Math.abs(n.n - SH - f0.theme[f1.theme.indexOf(n)].n) <= 1), 'boss theme: every pitch in the variant scale, at most a semitone from the original once the key shift is taken out', at);
         T.no(f1.theme.every(n => !n.s || isCT(f1, n.n)), 'boss theme: structural notes are chord tones of the variant chord', at);
-        f1.theme.forEach((n, k) => { total++; if (n.n !== f0.theme[k].n) changed++; });
+        f1.theme.forEach((n, k) => { total++; if (n.n - SH !== f0.theme[k].n) changed++; });
         if (GAME.some(m => m[0] === b && m[1] === u)) l1.forEach((ev, g) => {
           T.no(ev.every(e => inScale(f1, e.n) && (e.on === undefined || inScale(f1, e.on))), 'boss dialects: every pitch in the variant scale', at + ' ' + IDS[g]);
           T.no(ev.length === l0[g].length && ev.every((e, k) => e.t === l0[g][k].t && e.s === l0[g][k].s), 'boss dialects: same onsets', at + ' ' + IDS[g]);
           if (ev.length === l0[g].length) ev.forEach((e, k) => { if (k) { dNotes++; if (Math.sign(e.n - ev[k - 1].n) === Math.sign(l0[g][k].n - l0[g][k - 1].n)) dContour++; } });
         });
       }
-      s.setVariant('boss'); T.no(s.keyLabel === NOTE[s.keyPc] + ' ' + MODE_LABEL[want] && s.activeMode === want && s.mode !== undefined, 'boss: keyLabel reflects the active variant', `seed ${seed}`);
+      s.setVariant('boss'); T.no(s.keyLabel === NOTE[(s.keyPc + s.bossShift + 12) % 12] + ' ' + MODE_LABEL[want] && s.activeMode === want && s.mode !== undefined, 'boss: keyLabel reflects the active variant', `seed ${seed}`);
       const fb = s.frame(3, 4, 4); s.setVariant(null); T.no(s.frame(3, 4, 4) !== fb && s.frame(3, 4, 4) === s.frame(3, 4, 4) && s.keyLabel === NOTE[s.keyPc] + ' ' + MODE_LABEL[s.mode], 'setVariant(null) returns to the original frames', `seed ${seed}`);
     }
     T.done();
@@ -422,7 +431,7 @@ export default async function (t) {
   t.section('stem cache: LRU of 1500, evicts the oldest 200, never clears');
   {
     const s = mk(3); let maxSize = 0, minAfterFull = 1e9, n = 0; const first = s.stem(0, 4, 4, 'funk', 'bass');
-    outer: for (const [b, u] of ALL) for (let i = 0; i < 16; i++) for (const id of IDS) for (const part of PARTS) {
+    outer: for (const [b, u] of ALL) for (let i = 0; i < s.len; i++) for (const id of IDS) for (const part of PARTS) {
       s.stem(i, b, u, id, part); n++; maxSize = Math.max(maxSize, s.cache.size); if (n > 1500) minAfterFull = Math.min(minAfterFull, s.cache.size);
       if (n % 97 === 0) s.stem(0, 4, 4, 'funk', 'bass');                      // keep one stem in use
       if (n > 6000) break outer;
@@ -458,11 +467,11 @@ export default async function (t) {
   t.section('compose cost (node, this machine)');
   {
     const tm = fn => { const t0 = performance.now(); fn(); return performance.now() - t0; };
-    for (let w = 0; w < 30; w++) { const s = mk(900 + w); for (let i = 0; i < 16; i++) for (const id of IDS) for (const p of PARTS) s.stem(i, 4, 4, id, p); }   // warm the JIT
+    for (let w = 0; w < 30; w++) { const s = mk(900 + w); for (let i = 0; i < s.len; i++) for (const id of IDS) for (const p of PARTS) s.stem(i, 4, 4, id, p); }   // warm the JIT
     let songMs = 0, frameMs = 0, stemMs = 0, barMs = [], frames = 0, stems = 0;
     for (let seed = 2000; seed < 2040; seed++) {
       let s; songMs += tm(() => { s = mk(seed); });
-      for (const [b, u] of GAME) for (let i = 0; i < 16; i++) {
+      for (const [b, u] of GAME) for (let i = 0; i < s.len; i++) {
         frameMs += tm(() => s.frame(i, b, u)); frames++;
         const three = [IDS[(seed + i) % 8], IDS[(seed + i + 3) % 8], IDS[(seed + i + 5) % 8]];
         const ms = tm(() => { for (const g of three) for (const p of PARTS) s.stem(i, b, u, g, p); }); stemMs += ms; stems += 18; barMs.push(ms);

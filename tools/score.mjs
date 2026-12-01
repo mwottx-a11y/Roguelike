@@ -1,6 +1,6 @@
 // A text score: read the music instead of listening to it.
 //   node tools/score.mjs --genre funk --parts kit,tops,bass,comp,color,lead --meter 4/4 --seed 7 --bars 0-3
-//   node tools/score.mjs --seed 7 --theme [--meter 6/8]          the neutral tune, all 16 bars
+//   node tools/score.mjs --seed 7 --theme [--meter 6/8]          the neutral tune, all 12 or 16 bars
 // Options: --variant boss   --leader <genre> (the genre that picked the mode; default --genre)
 //          --pack path/to/pack.js (score a draft pack that is not in GENRES)
 // Drum grid: one row per drum voice, one column per sixteenth (in /8 a beat is an eighth, so two columns per
@@ -25,7 +25,7 @@ const leader = String(args.leader || (GENRES[genre] ? genre : 'baroque'));
 const song = new Song(seed, [[leader, 1]]);
 if (args.variant === 'boss') song.setVariant('boss');
 const parts = String(args.parts || 'kit,tops,bass,comp,color,lead').split(',').filter(Boolean);
-const bars = []; for (const seg of String(args.bars === undefined ? (args.theme ? '0-15' : '0-3') : args.bars).split(',')) { const [a, b] = seg.split('-').map(Number); for (let i = a; i <= (b === undefined ? a : b); i++) bars.push(i); }
+const bars = []; for (const seg of String(args.bars === undefined ? (args.theme ? '0-99' : '0-3') : args.bars).split(',')) { const [a, b] = seg.split('-').map(Number); for (let i = a; i <= Math.min(song.len - 1, b === undefined ? a : b); i++) bars.push(i); }
 
 const nn = n => NOTE[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
 const f2 = x => { const s = (Math.round(x * 100) / 100).toString(); return s.startsWith('0.') ? s.slice(1) : s; };
@@ -36,7 +36,7 @@ function chordName(f) {
   const rom = t === 3 ? ROMAN[c.di].toLowerCase() : ROMAN[c.di];
   return `${rom}${q === 6 && t === 3 ? '°' : q === 8 ? '+' : ''} = ${NOTE[(f.tonic + c.root) % 12]}${qual} (${c.pcs.map(p => NOTE[(f.tonic + p) % 12]).join(' ')}; 7th ${NOTE[(f.tonic + c.sev) % 12]})`;
 }
-const SEC = ['A1', 'A2', 'B', 'A3'];
+const SEC = new Proxy({}, { get: (_, rep) => ({ V: 'verse', B: 'pre', R: 'refrain' })[song.parts[rep]] + (song.parts[rep] === 'R' && song.len === 16 ? (+rep === 2 ? '1' : '2') : '') });
 function header(f) {
   const N = f.beats * f.ppb; let cl = ''; for (let p = 0; p < N; p++) cl += f.clave.includes(p) ? 'x' : '.';
   return `bar ${String(f.idx).padStart(2)}  ${SEC[f.rep]}.${f.pos + 1}  ${chordName(f)} | voicing ${f.voicing.map(nn).join(' ')} | bass root ${nn(f.bassRoot)} -> ${nn(f.nextBassRoot)} | clave ${cl} (pulse = ${f.unit === 4 ? 'eighth, 2 per beat' : 'eighth = beat'}) | groups ${f.groups.join('+')}`;
@@ -71,7 +71,7 @@ function pitched(part, ev) {
 console.log(`seed ${seed}  ${song.keyLabel}${song.variant ? ' (boss variant of ' + song.mode + ')' : ''}  mode picked by ${leader}  meter ${beats}/${unit}  plan ${song.plan.join(' ')}`);
 if (args.theme) {
   const th = song.theme;
-  console.log(`theme: hook x = ${th.x.rh} ${th.x.shape} ${th.x.dir > 0 ? 'up' : 'down'}, answer y = ${th.y.rh} ${th.y.shape} ${th.y.dir > 0 ? 'up' : 'down'}, grammar ${th.gram}, leap ${th.leap}, pickup ${th.pickup} pulses, peak ${nn(song.pitchAt(10, th.peak))} on bar 10`);
+  console.log(`theme: hook x = ${th.x.rh} ${th.x.shape} ${th.x.dir > 0 ? 'up' : 'down'}, answer y = ${th.y.rh} ${th.y.shape} ${th.y.dir > 0 ? 'up' : 'down'}, grammar ${th.gram}, leap ${th.leap}, pickup ${th.pickup} pulses, peak ${nn(song.pitchAt(10, th.peak))} on bar ${th.pk}`);
   console.log('  each note: onset(beats from bar start) Note length; * structural, ^ the peak, = the held cadence note');
   for (const idx of bars) {
     const f = song.frame(idx, beats, unit);

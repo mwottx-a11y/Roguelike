@@ -23,7 +23,12 @@ const CAL = {
   baroque: { bass: 0.71, comp: 1.4 }, jazz: { bass: 0.8, comp: 1.2, color: 0.8 }, latin: { bass: 0.8 }, celtic: { bass: 0.9, color: 0.8 },
   funk: { bass: 1.25, comp: 0.7, color: 1.25, lead: 1.5 }, metal: { bass: 1.25 }, synthwave: { bass: 1.2, color: 1.4 }, chiprock: { bass: 1.2, comp: 0.63, color: 1.6, lead: 1.2 },
 };
-const ORDER = { kit: 0, bass: 1, lead: 2, comp: 3, tops: 4, color: 5 };
+const ORDER = { kit: 0, bass: 1, lead: 2, menace: 3, harm: 4, counter: 5, comp: 6, tops: 7, pad: 8, color: 9 };
+// The song's own voices (layers.js) are levelled absolutely, whoever plays them: [dB of the patch's note at v 0.8
+// (synth.js LOUD), LOUD column]. The tune sits near -31; its harmony and the counter-melody stay well under it,
+// the pad under the chords, and the boss's melody is as loud as the tune.
+const EXTRA_DB = { counter: [-31, 0], harm: [-29.5, 0], pad: [-39, 2], menace: [-33, 3] };   // set by the offline render: see README
+const extraGain = (part, inst) => { const X = EXTRA_DB[part], row = LOUD[inst]; return row ? clamp(Math.pow(10, (X[0] - row[X[1]]) / 20), 0.1, 3) : 0.4; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const ROLE = { lead: 0, bass: 1, comp: 2, color: 0 };   // which LOUD column levels a part (synth.js)
 // How long a genre's colour notes are in this song, 0 (short blips) .. 1 (held a beat or more): a held colour is
@@ -74,6 +79,7 @@ export class Audio {
   constructor(opts) {
     this.opts = opts; this.ctx = null; this.last = {}; this.song = null; this.scene = null; this.mixer = new Mixer();
     this.rand = (opts && opts.rand) || Math.random; this.mix = genreMix({ arcane: 1 }); this.mixer.cue(this.mix);
+    this.cut = {};                                                       // events the per-beat voice budget dropped, by part (a statistic)
     this.keys = []; this.gridT = null; this.hs = 0; this.wasDrop = false; this.held = 0; this.holdBd = 0.42; this.hBeat = 0; this.hAcc = 0; this.late = 0; this.steps = 0; this.toasts = []; this.lastT = 0; this.lastBeat = 0; this.hT = 0; this.booth = null; this.quiet = 0;
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) this.resync(); });
   }
@@ -199,12 +205,18 @@ export class Audio {
       let ev = layerEvents(song, T, l, sc.idx, m.beats, m.unit);
       if (l.oct) ev = ev.map(list => list.map(e => ({ o: e.o, d: e.d, v: e.v, p: e.p, s: e.s, n: e.n + l.oct })));
       const isIn = sc.entering && sc.entering.includes(l.g + ':' + l.part);
+      if (EXTRA_DB[l.part]) {                                         // a voice of the song's own: no pack reference, an absolute level
+        const g = extraGain(l.part, l.inst), row = { g: l.g, part: l.part, ev, inst: l.inst, bi: null, bk: 1, maxP: sc.maxP[l.part] || 3, kit: null, dbl: false, gain: g, route: this.rMain };
+        L.push(row);
+        // the boss's melody is doubled an octave down: it has to sound like a threat, not like a second tune
+        if (l.part === 'menace') L.push({ ...row, ev: ev.map(list => list.map(e => ({ o: e.o, d: e.d, v: e.v, p: e.p, n: e.n - 12 }))), gain: g * 0.6, dbl: true });
+        continue;
+      }
       const bg = l.part === 'kit' || l.part === 'tops' ? { bi: null, bk: 1 } : bandGain(song, l.part === 'lead' ? l.ig : l.g, l.part, l.ii | 0);
       L.push({ g: l.g, part: l.part, ev, inst: l.inst, bi: bg.bi, bk: bg.bk, maxP: Math.min(sc.maxP[l.part], l.onlyP == null ? 3 : l.onlyP), kit: GENRES[l.g].drumKit, dbl: !!l.dbl,
         gain: l.lvl * PART_GAIN[l.part] * ((CAL[l.g] && CAL[l.g][l.part]) || 1) * (isIn && sc.enterBar === 1 ? 0.6 : 1),
         route: l.part === 'kit' || l.part === 'bass' ? this.rDry : isIn ? this.rIn : this.rMain });
     }
-    if (m.boss && !L.some(l => l.dbl)) { const ld = L.find(l => l.part === 'lead'); if (ld) L.push({ ...ld, ev: ld.ev.map(list => list.map(e => ({ o: e.o, d: e.d, v: e.v, p: e.p, s: e.s, n: e.n - 12 }))), inst: 'sawlead', gain: ld.gain * 0.4, dbl: true }); }
     for (const l of sc.leave) { const bg = l.part === 'tops' ? { bi: null, bk: 1 } : bandGain(song, l.g, l.part, 0); L.push({ g: l.g, part: l.part, ev: layerEvents(song, T, l, sc.idx, m.beats, m.unit), inst: l.inst, bi: bg.bi, bk: bg.bk, maxP: 1, kit: GENRES[l.g].drumKit, dbl: false, gain: l.lvl * PART_GAIN[l.part] * 0.8, route: this.rOut }); }
     L.sort((a, b) => ORDER[a.part] - ORDER[b.part] || a.dbl - b.dbl);
     sc.L = this.solo ? L.filter(l => l.part === this.solo) : L;   // solo: one part alone, for the level measurements
@@ -218,19 +230,19 @@ export class Audio {
     if (sc.fx.crash) this.syn.drum(this.dry, GENRES[T.own.kit].drumKit, 'crash', t, 0.8);
     if (sc.fx.impact) this.syn.hitTone(this.fxg, t, 'sine', 90, 35, 0.5, 0.5);
     if (sc.toast) this.toasts.push(sc.toast);
-    song.warm((sc.idx + 1) % 16, m.beats, m.unit, sc.layers);
+    song.warm(sc.idx + 1, m.beats, m.unit, sc.layers);
     this.scene = sc;
   }
 
   // Schedule one beat (or one half of it in a DROP) of the scene. booth: 1 = backstage loop, 2 = bass and chords only.
   playBeat(sc, beat, half, t, bd, booth) {
     const syn = this.syn, F = sc.feel, wp = sc.warp, unit = sc.unit, tier = sc.tier; let kick = false;
-    let budget = clamp(Math.round(52 * (half < 0 ? bd : bd / 2)), 4, 24) - 1;      // one voice is kept for the rune answer
+    let budget = clamp(Math.round(62 * (half < 0 ? bd : bd / 2)), 4, 28) - 1;      // one voice is kept for the rune answer
     for (const l of sc.L) {
       const list = l.ev[beat]; if (!list) continue;
       const part = l.part, rhythm = part === 'kit' || part === 'bass';
       if (part === 'bass' && sc.noBass && !booth) continue;
-      if (booth && (part === 'lead' || part === 'color' || l.route === this.rOut || (booth === 2 && (part === 'kit' || part === 'tops')))) continue;
+      if (booth && (part === 'lead' || part === 'color' || part === 'harm' || part === 'counter' || part === 'menace' || l.route === this.rOut || (booth === 2 && (part === 'kit' || part === 'tops')))) continue;
       const maxP = booth ? Math.min(1, l.maxP) : l.maxP;
       for (const e of list) {
         if (e.p > maxP && !(part === 'lead' && e.s)) continue;
@@ -239,7 +251,7 @@ export class Audio {
         if (tier === 0 && e.p > 0 && e.o !== 0) continue;
         const drum = typeof e.n === 'string';
         if (sc.roll && part === 'kit' && !booth && (e.n === 'kick' || e.n === 'snare' || e.n === 'clap') && !(beat === 0 && e.o === 0)) continue;
-        const cost = e.ns ? e.ns.length : 1; if (e.p > 0 && budget < cost) continue; budget -= cost;
+        const cost = e.ns ? e.ns.length : 1; if (e.p > 0 && budget < cost) { this.cut[part] = (this.cut[part] || 0) + 1; continue; } budget -= cost;
         const o = wp ? warp(e.o, F, unit) : e.o, at = t + (half === 1 ? o - 0.5 : o) * bd;
         if (drum) { syn.drum(part === 'kit' ? this.dry : l.route.out, l.kit, e.n, at, e.v * l.gain); if (part === 'kit' && e.n === 'kick' && e.o === 0) kick = true; }
         else syn.note(l.route, e, at, bd, (l.inst || e.i) === l.bi ? l.gain * l.bk : l.gain, l.inst);
@@ -291,7 +303,8 @@ export class Audio {
   // stage clear: the home chord, the root and a crash, thrown into the echo
   outro() {
     const c = this.ctx; if (!c || !this.opts.music || !this.song || !this.scene || c.state !== 'running') return;
-    const t = c.currentTime + 0.03, T = this.song.tonic, sc = MODES[this.song.activeMode], own = this.mixer.air.own, r = { out: this.fxg, send: this.send };
+    const t = c.currentTime + 0.03, T = this.song.tonicAt(this.scene.idx), sc = MODES[this.song.activeMode],   // the key the band is in right now
+      own = this.mixer.air.own, r = { out: this.fxg, send: this.send };
     this.quiet = t + 5 * 0.42;                                            // the hold loop waits for the home chord
     this.syn.note(r, { n: T + 12, ns: [T + 12, T + 12 + sc[2], T + 19], d: 5, v: 0.7, x: { pad: 1 } }, t, 0.42, 1, 'strings');
     this.syn.note(r, { n: 36 + (T % 12), d: 4, v: 0.9 }, t, 0.42, bandGain(this.song, own.bass, 'bass', 0).bk, this.song.band(own.bass).bass);
