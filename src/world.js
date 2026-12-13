@@ -77,17 +77,25 @@ class Batch {
 }
 
 const FLOOR_FS = `
-uniform vec3 uA, uB, uAcc, uFog, uCenter; uniform float uBeat, uRing, uTime, uArena; uniform vec3 uArenaPos;
+uniform vec3 uA, uB, uAcc, uFog, uCenter; uniform float uBeat, uRing, uTime, uArena, uStyle; uniform vec3 uArenaPos;
 varying vec3 vW;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main(){
+  // the floor of the biome (data.js style): 0 flagstones, 1 dune ripples, 2 shallow water, 3 long staggered slabs,
+  // 4 earth and puddles, 5 polished checker, 6 a neon grid
   vec2 w = vW.xz, tile = floor(w), f = fract(w);
-  float h = h21(tile), d = length(tile + 0.5 - uCenter.xz);
+  bool slabs = uStyle > 2.5 && uStyle < 3.5;
+  if (slabs) { vec2 q = vec2(w.x * 0.5 + 0.5 * mod(floor(w.y), 2.0), w.y); tile = floor(q); f = fract(q); }
+  float h = h21(tile), d = length(floor(w) + 0.5 - uCenter.xz);
   vec3 col = mix(uA, uB, h * 0.7 + 0.15 * mod(tile.x + tile.y, 2.0)) * 1.2;
   vec2 big = fract(w / 4.0);
-  float edge = max(step(f.x, 0.08), step(f.y, 0.08));
-  col *= 1.0 - 0.3 * edge;
-  col *= 1.0 - 0.25 * max(step(big.x, 0.02), step(big.y, 0.02));
+  float edge = max(step(f.x, slabs ? 0.04 : 0.08), step(f.y, 0.08));
+  if (uStyle < 0.5 || slabs) { col *= 1.0 - 0.3 * edge; if (!slabs) col *= 1.0 - 0.25 * max(step(big.x, 0.02), step(big.y, 0.02)); }
+  else if (uStyle < 1.5) { float r = sin(w.y * 2.4 + 1.6 * sin(w.x * 0.55)); col = mix(uA, uB, 0.5 + 0.5 * r) * 1.15; col *= 0.92 + 0.16 * h21(floor(w * 3.0)); }
+  else if (uStyle < 2.5) { float c1 = sin(w.x * 1.3 + uTime * 0.7 + sin(w.y * 0.9)) * sin(w.y * 1.1 - uTime * 0.5); col = mix(uA, uB, 0.5 + 0.5 * c1) * 1.1 + uAcc * 0.1 * smoothstep(0.75, 1.0, c1); }
+  else if (uStyle < 4.5) { vec2 g = floor(w * 0.5); col = mix(uA, uB, 0.3 + 0.7 * h21(g)) * 1.15; col *= 0.9 + 0.2 * h; if (h21(g + 7.0) > 0.8) col *= 0.68; }
+  else if (uStyle < 5.5) { col = mix(uA, uB, mod(tile.x + tile.y, 2.0)) * 1.25; col *= 1.0 - 0.2 * edge; }
+  else { col = uA * 0.9; col += uAcc * edge * (0.2 + 0.3 * uBeat); }
   float h2 = h21(tile + 17.0);
   vec2 c = abs(f - 0.54);
   if (h2 > 0.93) { float m = step(max(c.x, c.y), 0.3) * (1.0 - step(max(c.x, c.y), 0.16)); col += uAcc * m * (0.25 + 0.85 * uBeat * step(0.965, h2 + 0.035 * sin(uTime + h * 40.0))); }
@@ -140,7 +148,7 @@ export class World {
     tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.colorSpace = THREE.NoColorSpace;
     this.main = new Batch(1600, tex, false, atlas.frames, atlas.size);
     this.add = new Batch(2600, tex, true, atlas.frames, atlas.size);
-    this.fu = { uA: { value: new THREE.Color() }, uB: { value: new THREE.Color() }, uAcc: { value: new THREE.Color() }, uFog: { value: new THREE.Color() }, uCenter: { value: new THREE.Vector3() }, uBeat: { value: 0 }, uRing: { value: 1 }, uTime: { value: 0 }, uArena: { value: 0 }, uArenaPos: { value: new THREE.Vector3() } };
+    this.fu = { uA: { value: new THREE.Color() }, uB: { value: new THREE.Color() }, uAcc: { value: new THREE.Color() }, uFog: { value: new THREE.Color() }, uCenter: { value: new THREE.Vector3() }, uBeat: { value: 0 }, uRing: { value: 1 }, uStyle: { value: 0 }, uTime: { value: 0 }, uArena: { value: 0 }, uArenaPos: { value: new THREE.Vector3() } };
     this.floor = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: this.fu, vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`, fragmentShader: FLOOR_FS }));
     this.floor.frustumCulled = false;
     this.pillars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.ShaderMaterial({ uniforms: this.fu, vertexShader: PILLAR_VS, fragmentShader: PILLAR_FS }), 64);
@@ -176,7 +184,7 @@ export class World {
   }
   biome(b) {
     this.b = b; const u = this.fu;
-    u.uA.value.set(b.a); u.uB.value.set(b.b); u.uAcc.value.set(b.acc); u.uFog.value.set(b.fog);
+    u.uA.value.set(b.a); u.uB.value.set(b.b); u.uAcc.value.set(b.acc); u.uFog.value.set(b.fog); u.uStyle.value = b.style || 0;
     this.main.uniforms.uFog.value.set(b.fog); this.add.uniforms.uFog.value.set(b.fog);
     this.scene.background = new THREE.Color(b.fog);
     const tc = new THREE.Color(b.tint).multiplyScalar(0.62); this.propTint = tc.getHex();
@@ -235,11 +243,13 @@ export class World {
       const name = b.props[h < 0.19 ? 0 : 1], sc = 1.1 + hash(x0, z0, seed + 5) * 0.5;
       M.add('shadow', x, 0.02, z + 0.05, 1.1 * sc, 0.5 * sc, 0xffffff, 0, 0, 1);
       M.spr(name, x, 0, z, sc, this.propTint);
-      if (name === 'candle' || name === 'brazier' || name === 'crystal' || name === 'speaker') A.add('glow', x, name === 'candle' ? 0.2 : 0.3, z, 1.6 * sc, 1.6 * sc, b.acc, 0.35 + 0.25 * beat + 0.1 * Math.sin(this.t * 9 + x));
+      if (name === 'candle' || name === 'brazier' || name === 'crystal' || name === 'speaker' || name === 'antenna' || name === 'cabinet' || name === 'coral') A.add('glow', x, name === 'candle' ? 0.2 : 0.3, z, 1.6 * sc, 1.6 * sc, b.acc, 0.35 + 0.25 * beat + 0.1 * Math.sin(this.t * 9 + x));
     }
     this.pillars.count = np; this.pillars.instanceMatrix.needsUpdate = true;
     // drifting motes
-    for (let k = 0; k < 36; k++) { const hx = hash(k, 1), hz = hash(k, 2), ph = (this.t * (0.1 + hx * 0.15) + hz) % 1; A.add('soft', cx + (hx - 0.5) * 22 + Math.sin(this.t + k) * 0.5, ph * 4, cz + (hz - 0.5) * 26, 0.14, 0.14, b.acc, Math.sin(ph * Math.PI) * 0.8); }
+    // what is in the air: motes rising (the default), snow or rain falling, embers shooting up
+    const fall = b.motes === 'fall', ember = b.motes === 'ember';
+    for (let k = 0; k < (fall ? 48 : 36); k++) { const hx = hash(k, 1), hz = hash(k, 2), ph = (this.t * (0.1 + hx * 0.15) * (fall ? 3 : ember ? 2.2 : 1) + hz) % 1; A.add('soft', cx + (hx - 0.5) * 22 + Math.sin(this.t + k) * 0.5 + (fall ? ph * 1.5 : 0), fall ? (1 - ph) * 5 : ph * (ember ? 5 : 4), cz + (hz - 0.5) * 26, 0.14, fall ? 0.22 : 0.14, ember ? 0xffb050 : b.acc, Math.sin(ph * Math.PI) * 0.8); }
   }
   drawFx(dt) {
     const A = this.add, M = this.main;
@@ -326,9 +336,9 @@ export class World {
     for (const e of run.enemies) {
       if (e.dead) continue;
       const f = F[e.spr]; if (!f) continue;
-      const sc = e.boss ? 2.3 : e.scale, fly = (e.k.fly && !e.boss ? e.k.fly + 0.15 * Math.sin(e.t * 6) : 0) + (e.y || 0);
+      const sc = (e.boss ? 2.3 : e.scale) * (e.under ? 0.55 : 1), fly = (e.k.fly && !e.boss ? e.k.fly + 0.15 * Math.sin(e.t * 6) : 0) + (e.y || 0);
       let col = e.color;
-      if (e.stun > 0 && !e.boss) col = 0x9fdcff; else if (e.chillT > 0) col = 0x8fc8ff; else if (e.burnT > 0) col = 0xffa060; else if (e.psnT > 0) col = 0x9cff7a; else if (e.shockT > 0) col = 0xfff08a;
+      if (e.under) col = 0x7a6a48; else if (e.stun > 0 && !e.boss) col = 0x9fdcff; else if (e.chillT > 0) col = 0x8fc8ff; else if (e.burnT > 0) col = 0xffa060; else if (e.psnT > 0) col = 0x9cff7a; else if (e.shockT > 0) col = 0xfff08a;
       const wob = e.stun > 0 ? 1 : 1 + 0.07 * Math.sin(e.t * 9), flip = e.x > p.x ? -1 : 1;
       const sw = Math.max(0.5, f.w / PPU * sc * (1 - Math.min(0.6, fly * 0.12)));
       M.add('shadow', e.x, 0.02, e.z + 0.05, sw, sw * 0.45, 0xffffff, 0, 0, 1);

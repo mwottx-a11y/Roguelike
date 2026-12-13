@@ -31,12 +31,14 @@ Desktop: WASD / arrows, Space = dash, E = drop, Esc = pause.
 
 1. Survive each stage's timer while the wheel auto-casts. Kills drop XP, gold, and fill the DROP meter
    (double tempo for a few seconds).
-2. Level up: draft a rune, upgrade one, or take a stat tome. Tap two wheel slots to swap them.
+2. Level up: draft a rune, upgrade one, or take a stat tome. An upgrade to a rune already on your wheel
+   is always among the choices. Tap two wheel slots to swap them.
 3. Elites drop relic chests. The stage ends with a boss locked in an arena with you.
-4. Backstage shop, then pick the next stage's twist (harder mutators pay better).
+4. Backstage shop, then pick where to go next: two biomes, each with its own twist (harder mutators
+   pay better).
 5. Beat stage 5's Conductor to win — or keep going for an encore.
 
-Depth: 24 spells, 13 modifiers, elemental reactions (Shatter, Overload, Deep Freeze, Blight),
+Depth: 35 spells (five per class), 13 modifiers, a fusion for every pair of spells, elemental reactions (Shatter, Overload, Deep Freeze, Blight),
 neighbour resonance, 41 relics, 5 cursed pacts, 18 tomes.
 
 Some of it changes how you play rather than how hard you hit: Mirror Decoy pulls the crowd off you,
@@ -47,7 +49,19 @@ Relics such as Rest Beat (stand still), Tour Bus (keep moving), Rubato (dash fir
 Minimalist (empty slots are power) and Bass Cannon (DROP casts everything) push whole builds.
 Pacts are free at the shop and always cost something.
 
-**Enemies.** 18 kinds. Beyond chasers, shooters, chargers and bombers there are Skitter packs, Blink
+**Biomes.** Eleven places. A run opens in a random one of ten (Neon Crypt, Fungal Hollow, Frost Vault,
+Ember Foundry, Sunken Dunes, Drowned Reef, Storm Peak, Midnight Marsh, Arcane Archive, Pixel Arcade),
+visits four of them in an order you steer from the shop, and ends on The Last Stage. Each has its own
+floor (flagstones, dune ripples, shallow water, slabs, earth, polished checker, a neon grid), props,
+weather (rising motes, snow or rain, embers), roster of creatures and boss; three have a hazard of their
+own (lava vents, lightning, marsh gas) that marks circles around you before it bursts. Because any biome
+can come first, its heavier creatures hold back on the first two stages and its boss keeps to its
+opening moves.
+
+**Enemies.** 32 kinds. The newer biomes bring Scarab swarms and Mummies that burst into them, Sand
+Worms that tunnel up to you (hard to hurt until they surface), Vultures, Hornets and Drones that circle
+and spit, Drift Jellies, Shell Crabs and Rust Knights that shrug off about half of every hit, Puffers,
+Storm Wolves, Bog Hoppers that leap, Cursed Tomes and Imps. Beyond chasers, shooters, chargers and bombers there are Skitter packs, Blink
 Wraiths that teleport beside you, Wardens whose aura halves damage to everything near them, Shamans that
 heal the crowd, Lobbers that mortar your position, Lancers that paint a line before a fast shot,
 Necromancers that keep raising skitters, and rooted Bloom Cannons. Each stage after the first also invites
@@ -57,9 +71,14 @@ Armored, Volatile, Splitting, Regenerating, Frenzied).
 **Looks.** Eight hero sprites (Apprentice, Knight, Shinobi, Hedge Witch, Familiar, Automaton, Selector,
 Bedsheet), bought with Echoes in the Looks menu. Cosmetic only; each is redrawn in every character's colours.
 
-**Fusions.** Two MAX-level spells sitting side by side can merge into one of 14 fusion runes
-(Fireball + Meteor = Supernova, Chain Spark + Storm Totem = Tesla Field, ...). The fusion takes one
-slot and frees the other. The wheel shows a link marker between neighbours that form a recipe.
+**Fusions.** Any two MAX-level spells sitting side by side can merge into one rune, which takes one
+slot and frees the other. Fourteen pairs make a signature fusion written by hand (Fireball + Meteor =
+Supernova, Chain Spark + Storm Totem = Tesla Field, ...). Every one of the other 581 pairs makes a
+duet: one rune that casts both spells at MAX level on the same beat, named from the two (Dragon Breath +
+Ice Shards = Dragon Hail), with one bonus from each spell's class (Arcane +25% damage, Fire kills
+explode, Frost 35% larger, Volt more and harder crits, Void both repeat at 35% power, Nature lasts
+longer, Steel forges shields; two spells of one class double its bonus). A level-up offers one fusion
+at a time. The wheel marks signature pairs as soon as they are neighbours and any pair once it is ready.
 
 **Time signatures.** One wheel slot is one beat, so the wheel's size is the meter: 3 slots = 3/4,
 4 = 4/4, 5 = 5/4. At 6 slots (the maximum) a beat becomes an eighth note: 6/8, double time.

@@ -37,6 +37,17 @@ export const RUNES = {
   roots: { name: 'Grasping Roots', elem: 'nature', type: 'spell', cost: 0, desc: 'Roots every foe near you in place. Poisons.', up: ['+dmg', 'bigger', 'holds longer', '+dmg'] },
   aegis: { name: 'Aegis', elem: 'steel', type: 'spell', cost: 0, desc: 'Pulses damage. Every 10 seconds it forges a shield that blocks one hit.', up: ['+dmg', 'hold 2 shields', 'every 7 seconds', 'hold 3 shields'] },
   hound: { name: 'Shade Hound', elem: 'void', type: 'spell', cost: 200, desc: 'Summons a hound that hunts foes on its own.', up: ['+dmg', 'lasts longer', '+dmg', '+1 hound'] },
+  barrage: { name: 'Star Rain', elem: 'arcane', type: 'spell', cost: 140, desc: 'A scatter of small strikes on random foes near you.', up: ['+dmg', '+1 strike', '+dmg', '+2 strikes'] },
+  breath: { name: 'Dragon Breath', elem: 'fire', type: 'spell', cost: 0, desc: 'A cone of flame in front of you. Burns.', up: ['+dmg', 'wider cone', '+dmg', 'leaves burning ground'] },
+  wall: { name: 'Firewall', elem: 'fire', type: 'spell', cost: 150, desc: 'A wall of fire across your aim. Foes that cross it burn.', up: ['+dmg', 'longer wall', '+dmg', 'lasts longer'] },
+  blizzard: { name: 'Blizzard', elem: 'frost', type: 'spell', cost: 160, desc: 'A lingering storm on the thick of the crowd. Chills.', up: ['+dmg', 'bigger storm', '+dmg', 'lasts longer'] },
+  shards: { name: 'Ice Shards', elem: 'frost', type: 'spell', cost: 0, desc: 'A short-range blast of shards. Deadly up close.', up: ['+2 shards', '+dmg', '+2 shards', 'shards pierce'] },
+  smite: { name: 'Thunderbolt', elem: 'volt', type: 'spell', cost: 120, desc: 'Strikes the toughest foe in reach. Stuns.', up: ['+dmg', '+1 target', '+dmg', 'long stun'] },
+  orb: { name: 'Ball Lightning', elem: 'volt', type: 'spell', cost: 170, desc: 'A slow orb that zaps everything it drifts past.', up: ['+dmg', 'zaps faster', '+dmg', 'lasts longer'] },
+  scythe: { name: 'Reaper', elem: 'void', type: 'spell', cost: 190, desc: 'A wide sweep. Foes left under 15% health are executed.', up: ['+dmg', 'wider sweep', '+dmg', 'executes under 25%'] },
+  plague: { name: 'Plague', elem: 'nature', type: 'spell', cost: 180, desc: 'Infects a foe. When it dies the plague jumps to two more.', up: ['+dmg', '+1 target', '+dmg', 'jumps further'] },
+  seed: { name: 'Seed Bomb', elem: 'nature', type: 'spell', cost: 0, desc: 'Lobs a seed that bursts into thorns. Poisons.', up: ['+dmg', '+2 thorns', '+dmg', 'bigger burst'] },
+  ricochet: { name: 'Ricochet', elem: 'steel', type: 'spell', cost: 110, desc: 'A shot that bounces from foe to foe.', up: ['+1 bounce', '+dmg', '+1 bounce', 'gains power per bounce'] },
   amp: { name: 'Amp', elem: 'mod', type: 'mod', cost: 0, desc: 'The NEXT spell deals +80% damage.', up: ['+100%', '+120%', '+140%', '+160%'] },
   twin: { name: 'Twin', elem: 'mod', type: 'mod', cost: 0, desc: 'The NEXT spell is cast twice.', up: ['copy dmg up', 'copy dmg up', 'cast 3 times', 'full dmg copies'] },
   echo: { name: 'Echo', elem: 'mod', type: 'mod', cost: 80, desc: 'Re-casts the PREVIOUS spell at 60% power.', up: ['70%', '80%', '90%', '110%'] },
@@ -71,7 +82,45 @@ export const FUSIONS = [
   { id: 'f_lane', a: 'mines', b: 'wake', name: 'Scorched Trail', elem: 'fire', desc: 'Your path burns, freezes and is seeded with mines.' },
 ];
 for (const f of FUSIONS) RUNES[f.id] = { name: f.name, elem: f.elem, type: 'spell', cost: 0, fusion: true, desc: f.desc, up: [] };
-export const fusionOf = (x, y) => FUSIONS.find(f => (f.a === x && f.b === y) || (f.a === y && f.b === x));
+// Every other pair of spells fuses into a DUET: one rune that casts both at MAX level on the same beat, with one
+// bonus from each parent's class (two of the same class: that bonus doubled). The 14 above are the signature
+// fusions, written by hand; the duets are generated, so every one of the 595 pairs of spells makes something.
+// The name is the first spell's fore-word and the second's after-word.
+const WORDS = {
+  bolt: ['Hex', 'Bolt'], wisps: ['Wisp', 'Swarm'], beam: ['Prism', 'Beam'], decoy: ['Mirror', 'Decoy'], barrage: ['Star', 'Rain'],
+  fireball: ['Fire', 'Blast'], meteor: ['Meteor', 'Strike'], mines: ['Ember', 'Mines'], breath: ['Dragon', 'Breath'], wall: ['Blaze', 'Wall'],
+  nova: ['Frost', 'Nova'], lance: ['Ice', 'Lance'], wake: ['Rime', 'Wake'], blizzard: ['Blizzard', 'Squall'], shards: ['Shard', 'Hail'],
+  chain: ['Chain', 'Spark'], totem: ['Storm', 'Totem'], dynamo: ['Dynamo', 'Surge'], smite: ['Thunder', 'Smite'], orb: ['Ball', 'Orb'],
+  rift: ['Void', 'Rift'], hex: ['Doom', 'Curse'], siphon: ['Soul', 'Siphon'], hound: ['Shade', 'Hound'], scythe: ['Reaper', 'Scythe'],
+  thorns: ['Thorn', 'Burst'], spores: ['Spore', 'Cloud'], roots: ['Root', 'Grasp'], plague: ['Plague', 'Blight'], seed: ['Seed', 'Bloom'],
+  blades: ['Blade', 'Waltz'], chakram: ['Razor', 'Chakram'], wave: ['Bass', 'Wave'], aegis: ['Aegis', 'Guard'], ricochet: ['Ricochet', 'Volley'],
+};
+// what each class gives a duet (game.js: duetCast applies them)
+export const ASPECT = {
+  arcane: { name: 'Focus', one: '+25% damage', two: '+50% damage' },
+  fire: { name: 'Ignite', one: 'kills explode', two: 'kills explode twice as hard' },
+  frost: { name: 'Sprawl', one: '35% larger', two: '70% larger' },
+  volt: { name: 'Charge', one: '30% more crits, crits hit harder', two: '60% more crits, crits hit much harder' },
+  void: { name: 'Echo', one: 'both repeat at 35% power', two: 'both repeat at 70% power' },
+  nature: { name: 'Thrive', one: 'lasts 50% longer, +10% damage', two: 'lasts twice as long, +20% damage' },
+  steel: { name: 'Bulwark', one: 'forges a shield every 14 s', two: 'forges a shield every 7 s (hold 2)' },
+};
+export const SPELL_IDS = Object.keys(RUNES).filter(id => RUNES[id].type === 'spell' && !RUNES[id].fusion);
+const PAIR = new Map(), BY_ID = new Map();
+for (const f of FUSIONS) { PAIR.set(f.a + '+' + f.b, f); PAIR.set(f.b + '+' + f.a, f); BY_ID.set(f.id, f); }
+export const DUETS = [];
+for (let i = 0; i < SPELL_IDS.length; i++) for (let j = i + 1; j < SPELL_IDS.length; j++) {
+  const a = SPELL_IDS[i], b = SPELL_IDS[j]; if (PAIR.has(a + '+' + b)) continue;
+  const ea = RUNES[a].elem, eb = RUNES[b].elem, A = ASPECT[ea], B = ASPECT[eb];
+  const f = { id: 'x_' + a + '_' + b, a, b, duet: true, elem: ea, name: WORDS[a][0] + ' ' + WORDS[b][1],
+    desc: `${RUNES[a].name} and ${RUNES[b].name} on one beat, at 65% power each.\n` + (ea === eb ? `${A.name}: ${A.two}.` : `${A.name}: ${A.one}. ${B.name}: ${B.one}.`) };
+  DUETS.push(f); PAIR.set(a + '+' + b, f); PAIR.set(b + '+' + a, f); BY_ID.set(f.id, f);
+  RUNES[f.id] = { name: f.name, elem: f.elem, type: 'spell', cost: 0, fusion: true, duet: [a, b], desc: f.desc, up: [] };
+}
+// any two different spells fuse; a fused rune does not fuse again
+export const fusionOf = (x, y) => PAIR.get(x + '+' + y);
+export const fusionById = id => BY_ID.get(id);
+// the partners a spell has a SIGNATURE fusion with (it makes a duet with every other spell)
 export const fusionPartners = id => FUSIONS.filter(f => f.a === id || f.b === id).map(f => f.a === id ? f.b : f.a);
 export const MAX_RUNE_LVL = 5;
 
@@ -205,23 +254,61 @@ export const ENEMIES = {
   lancer: { spr: 'lancer', hp: 24, spd: 1.8, dmg: 14, r: 0.4, xp: 3, ai: 'snipe', name: 'Lancer' },                   // aims a line, then fires fast
   necro: { spr: 'necro', hp: 40, spd: 1.4, dmg: 10, r: 0.42, xp: 5, ai: 'necro', name: 'Necromancer' },               // keeps raising skitters
   bloom: { spr: 'bloom', hp: 46, spd: 0, dmg: 10, r: 0.5, xp: 4, ai: 'turret', name: 'Bloom Cannon' },                // rooted, fires rings
+  // ----- the wider world: each new biome brings creatures of its own
+  scarab: { spr: 'scarab', hp: 8, spd: 2.1, dmg: 7, r: 0.34, xp: 1, ai: 'chase', name: 'Scarab' },                    // dunes: marches in numbers, and pours out of mummies
+  mummy: { spr: 'mummy', hp: 70, spd: 1.2, dmg: 15, r: 0.46, xp: 4, ai: 'chase', split: 'scarab', name: 'Mummy' },
+  worm: { spr: 'worm', hp: 44, spd: 2.3, dmg: 16, r: 0.48, xp: 4, ai: 'burrow', name: 'Sand Worm' },                  // tunnels up to you (hard to hurt), surfaces to bite
+  vulture: { spr: 'vulture', hp: 14, spd: 3.0, dmg: 9, r: 0.38, xp: 2, ai: 'orbit', fly: 0.7, name: 'Vulture' },      // circles you and spits
+  jelly: { spr: 'jelly', hp: 13, spd: 1.8, dmg: 11, r: 0.42, xp: 2, ai: 'ghost', fly: 0.4, name: 'Drift Jelly' },     // reef: pulses forward
+  crab: { spr: 'crab', hp: 46, spd: 1.8, dmg: 14, r: 0.5, xp: 3, ai: 'chase', armor: 0.55, name: 'Shell Crab' },      // takes about half damage
+  puffer: { spr: 'puffer', hp: 18, spd: 2.7, dmg: 22, r: 0.42, xp: 2, ai: 'bomb', fly: 0.3, name: 'Puffer' },
+  hornet: { spr: 'hornet', hp: 10, spd: 3.1, dmg: 8, r: 0.34, xp: 2, ai: 'orbit', fly: 0.6, name: 'Hornet' },         // peak and marsh
+  wolf: { spr: 'wolf', hp: 30, spd: 2.6, dmg: 13, r: 0.44, xp: 3, ai: 'charge', name: 'Storm Wolf' },
+  frog: { spr: 'frog', hp: 17, spd: 2.0, dmg: 11, r: 0.44, xp: 2, ai: 'leap', name: 'Bog Hopper' },                   // waits, then leaps a long way
+  tome: { spr: 'tome', hp: 9, spd: 2.6, dmg: 8, r: 0.36, xp: 1, ai: 'weave', fly: 0.5, name: 'Cursed Tome' },         // archive: flapping swarms
+  imp: { spr: 'imp', hp: 20, spd: 2.2, dmg: 11, r: 0.38, xp: 3, ai: 'blink', name: 'Imp' },
+  drone: { spr: 'drone', hp: 22, spd: 2.6, dmg: 9, r: 0.38, xp: 3, ai: 'orbit', fly: 0.6, name: 'Drone' },            // arcade
+  knight: { spr: 'knight', hp: 78, spd: 1.6, dmg: 18, r: 0.5, xp: 5, ai: 'charge', armor: 0.6, scale: 1.2, name: 'Rust Knight' },
 };
 
+// A biome is a place: its colours, its floor (style: the floor shader's pattern), what drifts in its air (motes),
+// its props, its own roster of creatures ([kind, the stage progress it starts appearing at]), an optional ambient
+// hazard, and a boss (boss: a move script in game.js, or seq: the moves spelled out). staple: its lightest creature,
+// which opens the stage when the biome is the first of a run.
+// A run visits four of the ten ordinary biomes in a random order, then THE LAST STAGE (game.js: Run.route).
 export const BIOMES = [
-  { id: 'crypt', name: 'NEON CRYPT', a: 0x241a3d, b: 0x32265a, acc: 0xb44dff, fog: 0x0b0714, tint: 0xffffff, props: ['tomb', 'candle'], root: 0, boss: 'slammer', bossName: 'KING GLOOP', bossSpr: 'b_slime',
+  { id: 'crypt', staple: 'slime', opener: true, name: 'NEON CRYPT', a: 0x241a3d, b: 0x32265a, acc: 0xb44dff, fog: 0x0b0714, tint: 0xffffff, props: ['tomb', 'candle'], root: 0, style: 0, motes: 'up', boss: 'slammer', bossName: 'KING GLOOP', bossSpr: 'b_slime',
     roster: [['slime', 0], ['bat', 0.15], ['skitter', 0.3], ['skel', 0.4], ['bigslime', 0.65], ['necro', 0.8]] },
-  { id: 'hollow', name: 'FUNGAL HOLLOW', a: 0x15301f, b: 0x1f4a2a, acc: 0x7dff6a, fog: 0x06120b, tint: 0xd0ffd0, props: ['bigshroom', 'fern'], root: 3, boss: 'caster', bossName: 'THE MYCOMANCER', bossSpr: 'b_lich',
+  { id: 'hollow', staple: 'slime', name: 'FUNGAL HOLLOW', a: 0x15301f, b: 0x1f4a2a, acc: 0x7dff6a, fog: 0x06120b, tint: 0xd0ffd0, props: ['bigshroom', 'fern'], root: 3, style: 4, motes: 'up', boss: 'caster', bossName: 'THE MYCOMANCER', bossSpr: 'b_lich',
     roster: [['slime', 0], ['shroom', 0.1], ['bat', 0.25], ['bloom', 0.3], ['boar', 0.45], ['shaman', 0.5], ['bigslime', 0.6]] },
-  { id: 'vault', name: 'FROST VAULT', a: 0x1a2c4a, b: 0x25426b, acc: 0x73eff6, fog: 0x060d1a, tint: 0xd0e8ff, props: ['crystal', 'tomb'], root: 5, boss: 'charger', bossName: 'RIMEHORN', bossSpr: 'b_golem',
+  { id: 'vault', staple: 'bat', name: 'FROST VAULT', a: 0x1a2c4a, b: 0x25426b, acc: 0x73eff6, fog: 0x060d1a, tint: 0xd0e8ff, props: ['crystal', 'tomb'], root: 5, style: 5, motes: 'fall', boss: 'charger', bossName: 'RIMEHORN', bossSpr: 'b_golem',
     roster: [['skel', 0], ['ghost', 0.1], ['bat', 0.2], ['blinker', 0.25], ['eye', 0.35], ['lancer', 0.45], ['golem', 0.55]] },
-  { id: 'foundry', name: 'EMBER FOUNDRY', a: 0x3a1a16, b: 0x55261a, acc: 0xff7a3d, fog: 0x140606, tint: 0xffd8c0, props: ['brazier', 'crystal'], root: 7, boss: 'slamcaster', bossName: 'CINDER ENGINE', bossSpr: 'b_golem',
+  { id: 'foundry', staple: 'skitter', name: 'EMBER FOUNDRY', a: 0x3a1a16, b: 0x55261a, acc: 0xff7a3d, fog: 0x140606, tint: 0xffd8c0, props: ['brazier', 'crystal'], root: 7, style: 3, motes: 'ember', boss: 'slamcaster', bossName: 'CINDER ENGINE', bossSpr: 'b_golem',
+    hazard: { name: 'LAVA VENTS', every: 5.5, n: 2, r: 1.7 },
     roster: [['bomb', 0], ['boar', 0.1], ['skel', 0], ['lobber', 0.2], ['eye', 0.3], ['warden', 0.4], ['golem', 0.5]] },
-  { id: 'stage', name: 'THE LAST STAGE', a: 0x2a0f33, b: 0x180820, acc: 0xff5ccd, fog: 0x05020a, tint: 0xffd0f4, props: ['speaker', 'candle'], root: 10, boss: 'conductor', bossName: 'THE CONDUCTOR', bossSpr: 'b_conductor',
+  { id: 'dunes', staple: 'scarab', name: 'SUNKEN DUNES', a: 0x4a3a1e, b: 0x6b5428, acc: 0xffc84d, fog: 0x140e06, tint: 0xffe8b0, props: ['cactus', 'bones'], root: 12, style: 1, motes: 'up', seq: ['aim', 'dash', 'summon', 'rest'], bossName: 'THE DUNE WYRM', bossSpr: 'b_worm',
+    roster: [['scarab', 0], ['vulture', 0.1], ['mummy', 0.3], ['worm', 0.4], ['lancer', 0.5], ['boar', 0.6]] },
+  { id: 'reef', staple: 'jelly', name: 'DROWNED REEF', a: 0x10343c, b: 0x16505a, acc: 0x4dffd8, fog: 0x04121a, tint: 0xc0fff0, props: ['coral', 'shell'], root: 15, style: 2, motes: 'up', seq: ['spiral', 'fan', 'rain', 'rest', 'summon'], bossName: 'TIDE MOTHER', bossSpr: 'b_slime',
+    roster: [['jelly', 0], ['crab', 0.15], ['puffer', 0.3], ['eye', 0.4], ['lobber', 0.5], ['shaman', 0.6]] },
+  { id: 'peak', staple: 'bat', name: 'STORM PEAK', a: 0x2a2a44, b: 0x3c3c66, acc: 0xffe14d, fog: 0x0a0a16, tint: 0xe0e0ff, props: ['rock', 'antenna'], root: 18, style: 3, motes: 'fall', seq: ['aim', 'dash', 'rain', 'aim', 'dash', 'rest'], bossName: 'THUNDERHEAD', bossSpr: 'b_beast',
+    hazard: { name: 'LIGHTNING', every: 4.5, n: 2, r: 1.6 },
+    roster: [['bat', 0], ['wolf', 0.12], ['hornet', 0.2], ['blinker', 0.35], ['lancer', 0.45], ['golem', 0.6]] },
+  { id: 'marsh', staple: 'slime', name: 'MIDNIGHT MARSH', a: 0x1c2a1a, b: 0x2a3a22, acc: 0xb6ff4d, fog: 0x070c06, tint: 0xd8ffb0, props: ['reed', 'stump'], root: 21, style: 4, motes: 'up', seq: ['walk', 'jump', 'spiral', 'jump'], bossName: 'OLD CROAK', bossSpr: 'b_slime',
+    hazard: { name: 'MARSH GAS', every: 7, n: 2, r: 1.5 },
+    roster: [['slime', 0], ['frog', 0.1], ['bat', 0.2], ['shroom', 0.3], ['hornet', 0.4], ['bloom', 0.5], ['shaman', 0.6], ['bigslime', 0.7]] },
+  { id: 'archive', staple: 'tome', name: 'ARCANE ARCHIVE', a: 0x1e1a3a, b: 0x2c2656, acc: 0xffcd75, fog: 0x08061a, tint: 0xfff0d0, props: ['shelf', 'candle'], root: 24, style: 5, motes: 'up', seq: ['fan', 'spiral', 'summon', 'rain'], bossName: 'THE LIBRARIAN', bossSpr: 'b_lich',
+    roster: [['tome', 0], ['ghost', 0.1], ['imp', 0.25], ['blinker', 0.35], ['warden', 0.45], ['necro', 0.6]] },
+  { id: 'arcade', staple: 'skitter', name: 'PIXEL ARCADE', a: 0x12122e, b: 0x1c1c48, acc: 0x4dd8ff, fog: 0x04040e, tint: 0xd0f0ff, props: ['cabinet', 'speaker'], root: 27, style: 6, motes: 'up', boss: 'slamcaster', bossName: 'HIGH SCORE', bossSpr: 'b_beast',
+    roster: [['skitter', 0], ['drone', 0.12], ['bomb', 0.2], ['eye', 0.3], ['knight', 0.5], ['golem', 0.6]] },
+  { id: 'stage', name: 'THE LAST STAGE', final: true, a: 0x2a0f33, b: 0x180820, acc: 0xff5ccd, fog: 0x05020a, tint: 0xffd0f4, props: ['speaker', 'candle'], root: 10, style: 0, motes: 'up', boss: 'conductor', bossName: 'THE CONDUCTOR', bossSpr: 'b_conductor',
     roster: [['ghost', 0], ['bat', 0], ['bomb', 0.1], ['eye', 0.2], ['blinker', 0.25], ['boar', 0.3], ['warden', 0.35], ['golem', 0.4], ['necro', 0.5]] },
 ];
+export const BIOME_BY_ID = Object.fromEntries(BIOMES.map(b => [b.id, b]));
+export const FINALE = BIOMES.find(b => b.final), VENUES = BIOMES.filter(b => !b.final);
 
 // Each stage also invites two random guests from this list, so the same biome plays differently run to run.
-export const GUESTS = ['skitter', 'blinker', 'warden', 'shaman', 'lobber', 'lancer', 'necro', 'bloom', 'bat', 'shroom', 'boar', 'ghost', 'eye'];
+export const GUESTS = ['skitter', 'blinker', 'warden', 'shaman', 'lobber', 'lancer', 'necro', 'bloom', 'bat', 'shroom', 'boar', 'ghost', 'eye',
+  'hornet', 'frog', 'jelly', 'crab', 'tome', 'drone', 'wolf', 'imp', 'vulture', 'puffer'];
 // Elites roll one of these.
 export const AFFIXES = {
   swift: { name: 'SWIFT', color: 0x73eff6 }, armored: { name: 'ARMORED', color: 0xa8b8c8 }, volatile: { name: 'VOLATILE', color: 0xff7a3d },
@@ -301,6 +388,9 @@ export const TIPS = [
   'Higher Volume means tougher foes and far more Echoes.',
   'Stand in a SPOTLIGHT until it fills to claim its prize.',
   'Two MAX runes side by side can FUSE into something far stronger.',
+  'Any two MAX spells fuse. 14 pairs make a signature fusion; every other pair makes a duet that casts both on one beat.',
+  'Every level-up offers at least one upgrade to a rune already on your wheel.',
+  'Every run takes a different road: four of ten biomes, each with its own creatures, then the Last Stage.',
   'Pacts at the shop are free. Read the small print.',
   'A Mirror Decoy pulls the crowd off you. Drop it, then run.',
   'Dynamo hits harder the further you ran since its last cast.',

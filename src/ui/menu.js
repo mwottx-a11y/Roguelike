@@ -3,14 +3,14 @@ import { G, C, makeRoot, txt, img, btn, panel, tap, clear, hexs } from './kit.js
 import { ELEM_GENRE, GENRES } from '../music.js';
 import { ALL_STYLES, mixForStyle } from '../blend.js';
 import { save, persist, resetSave, metaLvl, checkFeats, metaTotals } from '../save.js';
-import { CHARS, META, metaCost, RUNES, RUNE_IDS, ELEM, FEATS, FUSIONS, SKINS, VOLUME_MAX, volumeDesc, TIPS, BIOMES } from '../data.js';
+import { CHARS, META, metaCost, RUNES, RUNE_IDS, ELEM, FEATS, FUSIONS, DUETS, SKINS, VOLUME_MAX, volumeDesc, TIPS, BIOMES } from '../data.js';
 
 export class MenuScene extends Phaser.Scene {
   constructor() { super('menu'); }
   create() {
     this.view = 'home'; this.sel = 0; this.confirm = false;
     this.charIdx = Math.max(0, CHARS.findIndex(c => c.id === save.char));
-    G.world.reset(); G.world.biome(BIOMES[(save.stats.runs || 0) % BIOMES.length]);
+    G.world.reset(); G.world.biome(BIOMES[(Math.random() * BIOMES.length) | 0]);
     this.charSong(); this.mt = 0.3; this.mb = 0; this.runeTab = 'runes';
     const got = checkFeats(null); if (got.length) persist();
     this.tip = Phaser.Utils.Array.GetRandom(TIPS);
@@ -149,6 +149,8 @@ export class MenuScene extends Phaser.Scene {
     }
     if (this.runeTab === 'fusions') {
       const items = FUSIONS.map(f => { const got = (save.fusions || []).includes(f.id); return { icon: 'rune_' + f.id, dim: !got, sub: got ? 'MADE' : '', subColor: C.green }; });
+      const made = (save.fusions || []).filter(id => RUNES[id] && RUNES[id].duet).length;   // every other pair of spells makes a duet: counted, not listed
+      txt(this, this.root, this.m.cx, 85 + this.m.top, `SIGNATURE FUSIONS BELOW.  DUETS MADE: ${made}/${DUETS.length} (ANY OTHER TWO MAX SPELLS)`, 8, C.gold);
       return this.grid('FUSIONS', items, (it, i) => { const f = FUSIONS[i], got = (save.fusions || []).includes(f.id); return { name: f.name, color: hexs(ELEM[f.elem].c), desc: `${RUNES[f.a].name} + ${RUNES[f.b].name}  -  plays ${GENRES[ELEM_GENRE[f.elem]].name}\n${f.desc}`, note: got ? 'DISCOVERED' : 'Both MAX level, side by side on the wheel', noteColor: got ? C.green : C.gold }; }, 24);
     }
     const items = RUNE_IDS.map(id => { const R = RUNES[id], own = save.runes.includes(id); return { icon: 'rune_' + id, dim: !own, lock: !own, sub: own ? '' : R.feat ? 'FEAT' : String(R.cost), subColor: C.gold }; });

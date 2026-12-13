@@ -52,6 +52,33 @@ const HALF = {
   hound: ['p....p.', 'pp..pp.', 'ppppppp', 'pmppppp', 'ppppppp', '.pppppk', '..pppww', '.pp.pp.'],
   chest: ['.yyyy', 'yoooo', 'yoooo', 'yyyyw', 'yooow', 'yoooo', 'yyyyy'],
   totem: ['..y', '.yy', 'yyy', '.ee', '.ey', '.ee', '.ey', '.ee', 'eee'],
+  // the wider world: creatures, props and bosses of the newer biomes
+  scarab: ['.k..', 'k.yy', '.yyy', 'kyoy', '.yyy', 'k.yy', '.k..'],
+  mummy: ['..yyyy', '.yyyyy', '.ykkyy', '.yyyyy', '..yayy', '...yyy', '.yyyay', 'y.yyyy', 'y.yaya', '..yyyy', '...yay', '...yy.', '..yy..'],
+  worm: ['..ooo', '.oooo', '.owko', '.oooo', '..rrr', '.oooo', '.oyoo', '..ooo', '.oooo', '..ooo'],
+  vulture: ['e.....e', 'ee...ee', 'eee.eee', 'eeeeeuu', '.eeeuru', '..eeuuy', '...e.uy'],
+  jelly: ['..mmm', '.mmmm', 'mmwmm', 'mmkmm', 'mmmmm', '.mmmm', '.s.s.', '.s.s.', 's..s.', '...s.'],
+  crab: ['rr.....', 'rr..rrr', '.r.rrrr', '..rrkwr', '.rrrrrr', 'r.rrrrr', '..r.r.r', '.r..r..'],
+  puffer: ['..y.y', '.yyyy', 'yyyyy', 'yywky', 'yyyyy', 'yyyoo', '.yyyy', '..y.y'],
+  hornet: ['w.....', 'ww..yy', '.wwyky', '..yyyy', '..kkkk', '..yyyy', '...kk.'],
+  wolf: ['a......', 'aa..aaa', 'aaaaaaa', 'aakwaaa', 'aaaaaaa', '.aaaaww', '..aaakk', '.aa.aa.', '.dd.dd.'],
+  frog: ['.ll...', 'lwkl..', 'llllll', 'lggggg', 'gggyyy', '.ggggg', 'gg..gg'],
+  tome: ['ppppp', 'pyyyy', 'pywwy', 'pywky', 'pywwy', 'pyyyy', 'ppppp', '..p..'],
+  imp: ['r....r', 'rr..rr', '.rrrrr', '.rkwrr', '.rrrrr', '..rrkk', '.rrrrr', 'r.rrrr', '..rrrr', '..r.r.'],
+  drone: ['a.....', 'aaa.aa', '..aaaa', '.aackc', '.aaaaa', '..aaaa', '...d.d'],
+  knight: ['...rr.', '..aaaa', '.aaaaa', '.akkka', '.aaaaa', '..aaaa', '.aaddd', 'aaadda', 'a.adda', 'a.addd', '..aaaa', '...aa.', '..dd..'],
+  cactus: ['...g', '...g', 'g..g', 'g..g', 'gggg', '...g', '...g', '...g', '...g', '..dd'],
+  bones: ['w..ww', '.wwww', 'w..ww'],
+  coral: ['m...m', 'm..mm', 'mm.m.', '.mmm.', '..mm.', 'm.mm.', 'mmmm.', '..mmm', '...mm'],
+  shell: ['..uu', '.uuw', 'uuwu', 'uwuu', '.ddd'],
+  rock: ['...aa', '..aaa', '.aaad', 'aaadd', 'aaddd', 'ddddd'],
+  antenna: ['..y', '..a', '..a', '.aa', '..a', '..a', '.aa', '..a', '..a', '.ee', 'eee'],
+  reed: ['..o', '..o', 'g.g', 'g.g', 'ggg', '.gg', '.gg', '..g'],
+  stump: ['.oooo', 'ooyoo', 'ooooo', '.oooo', '.ooeo', 'ooooo'],
+  shelf: ['eeeee', 'erryb', 'erryb', 'eeeee', 'ebgrr', 'ebgrr', 'eeeee', 'eyrbg', 'eyrbg', 'eeeee', 'eeeee', 'e...e'],
+  cabinet: ['eeeee', 'ecccc', 'eccwc', 'ecccc', 'eeeee', 'eyere', 'eeeee', 'ebbbb', 'ebbbb', 'ebbbb', 'eeeee', 'e...e'],
+  b_worm: ['....oooooo', '...ooooooo', '..oooooooo', '..oowwoooo', '..oowkoooo', '..oooooooo', '...orrrrrr', '...orwrwrw', '...orrrrrr', '..oooooooo', '.ooyoooooo', '.ooooooooo', '..oooooyoo', '..oooooooo', '...ooooooo', '..oooooooo', '.oooo.oooo'],
+  b_beast: ['y.........', 'yy....dddd', '.yy..ddddd', '..yddddddd', '...ddddddd', '..ddwwdddd', '..ddwkdddd', '..dddddddd', '.dddddwwkw', 'dddddddwkw', 'dddd.ddddd', 'ddd..ddcdd', 'ddd..ddccc', 'dd...ddddd', 'dd...ddddd', '.....ddd..', '....dddd..', '....dddd..'],
 };
 // Full sprites
 const FULL = {
@@ -110,6 +137,17 @@ const FULL = {
   r_one: ['..ww...', '.www...', '..ww...', '..ww...', '..ww...', '..ww...', '.wwww..'],
   r_dot: ['.......', '..www..', '.wwwww.', '.wwwww.', '.wwwww.', '..www..', '.......'],
   r_ferm: ['..www..', '.w...w.', 'w.....w', 'w.....w', '.......', '...w...', '.......'],
+  r_rain: ['w..w..w', '.......', '.w..w..', '.......', 'w..w..w', '.......', '..w..w.'],
+  r_breath: ['......w', '....www', '..wwwww', 'wwwwwww', '..wwwww', '....www', '......w'],
+  r_wall: ['.w...w.', '.w.w.w.', 'wwwwwww', 'wwwwwww', 'wwwwwww', 'wwwwwww', '.......'],
+  r_blizz: ['w.w.w.w', '.......', '.w.w.w.', '.......', 'w.w.w.w', '.......', '.w.w.w.'],
+  r_shard: ['w.....w', '.w...w.', '..w.w..', '...w...', '..w.w..', '...w...', '...w...'],
+  r_smite: ['wwwwwww', '..ww...', '.ww....', '.wwww..', '...ww..', '..ww...', '.w.....'],
+  r_orb: ['..www..', '.wwwww.', 'ww.w.ww', 'www.www', 'ww.w.ww', '.wwwww.', '..www..'],
+  r_scythe: ['.wwww..', 'w...ww.', '.....ww', '.....ww', '....ww.', '...ww..', '..ww...'],
+  r_plague: ['.w...w.', '..w.w..', '.wwwww.', 'ww.w.ww', '.wwwww.', '..w.w..', '.w...w.'],
+  r_seed: ['....ww.', '...w...', '..www..', '.wwwww.', '.wwwww.', '.wwwww.', '..www..'],
+  r_rico: ['w...w..', '.w.w.w.', '..w...w', '.......', 'w...w..', '.w.w.w.', '..w...w'],
 };
 const RUNE_GLYPH = {
   bolt: 'r_bolt', fireball: 'i_flame', nova: 'i_flake', chain: 'i_bolt', blades: 'i_sword', thorns: 'i_leaf', wisps: 'r_wisps', meteor: 'r_meteor',
@@ -118,6 +156,7 @@ const RUNE_GLYPH = {
   mines: 'r_mine', wake: 'r_wake', decoy: 'r_decoy', dynamo: 'r_dynamo', siphon: 'r_siphon', roots: 'r_roots', aegis: 'i_shield', hound: 'r_hound',
   blood: 'i_heart', coda: 'r_coda', reprise: 'r_one', transmute: 'i_flask', staccato: 'r_dot', fermata: 'r_ferm',
   f_pack: 'r_hound', f_jugger: 'r_dynamo', f_parasite: 'r_roots', f_lane: 'r_mine',
+  barrage: 'r_rain', breath: 'r_breath', wall: 'r_wall', blizzard: 'r_blizz', shards: 'r_shard', smite: 'r_smite', orb: 'r_orb', scythe: 'r_scythe', plague: 'r_plague', seed: 'r_seed', ricochet: 'r_rico',
   amp: 'r_amp', twin: 'r_twin', echo: 'r_echo', grow: 'r_grow', sharp: 'i_star', grace: 'i_note', cresc: 'r_cresc',
 };
 const DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
@@ -125,7 +164,7 @@ const DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 
 export function buildAtlas() {
-  const SIZE = 512;
+  const SIZE = 1024;   // 643 rune tiles (35 spells, 13 modifiers, 595 fusions) need the room
   const cv = document.createElement('canvas'); cv.width = cv.height = SIZE;
   const ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false;
   const frames = {};
@@ -157,8 +196,18 @@ export function buildAtlas() {
 
   // rune tiles: dark plate, element border, tinted glyph
   for (const id in RUNES) {
-    const col = hex(ELEM[RUNES[id].elem].c), mod = RUNES[id].type === 'mod', fus = RUNES[id].fusion, f = alloc('rune_' + id, 13, 13), g = FULL[RUNE_GLYPH[id]];
+    const duet = RUNES[id].duet, col = hex(ELEM[RUNES[id].elem].c), mod = RUNES[id].type === 'mod', fus = RUNES[id].fusion, f = alloc('rune_' + id, 13, 13), g = FULL[RUNE_GLYPH[duet ? duet[0] : id]];
     ctx.fillStyle = fus ? '#ffcd75' : col; ctx.fillRect(f.x + 1, f.y, 11, 13); ctx.fillRect(f.x, f.y + 1, 13, 11);
+    if (duet) {
+      // a duet: the first spell's glyph in its colour, the second spell's small in the corner, on a gold plate
+      const c2 = hex(ELEM[RUNES[duet[1]].elem].c), g2 = FULL[RUNE_GLYPH[duet[1]]];
+      ctx.fillStyle = '#3a2a10'; ctx.fillRect(f.x + 1, f.y + 1, 11, 11);
+      ctx.fillStyle = col; g.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] !== '.' && x + y < 9) ctx.fillRect(f.x + 2 + x, f.y + 2 + y, 1, 1); });
+      ctx.fillStyle = '#3a2a10'; ctx.fillRect(f.x + 7, f.y + 7, 5, 5);
+      ctx.fillStyle = c2; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (g2[Math.min(6, Math.round(y * 1.8))][Math.min(6, Math.round(x * 1.8))] !== '.') ctx.fillRect(f.x + 8 + x, f.y + 8 + y, 1, 1);
+      ctx.fillStyle = c2; ctx.fillRect(f.x + 12, f.y + 6, 1, 6); ctx.fillRect(f.x + 6, f.y + 12, 6, 1);
+      continue;
+    }
     ctx.fillStyle = mod ? '#3a3350' : '#161226'; ctx.fillRect(f.x + 1, f.y + 1, 11, 11);
     if (mod) { ctx.fillStyle = '#161226'; ctx.fillRect(f.x + 2, f.y + 2, 9, 9); }
     if (fus) { ctx.fillStyle = '#3a2a10'; ctx.fillRect(f.x + 1, f.y + 1, 11, 11); ctx.fillStyle = '#fff2c0'; for (const [x, y] of [[1, 1], [11, 1], [1, 11], [11, 11]]) ctx.fillRect(f.x + x, f.y + y, 1, 1); }

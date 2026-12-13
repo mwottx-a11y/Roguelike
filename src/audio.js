@@ -65,6 +65,8 @@ export const RUNE_VOICE = {
   blades: ['harpsi', 'one'], chakram: ['steel', 'up'], wave: ['pickbass', 'low'], aegis: ['choir', 'stab'],
   thorns: ['marimba', 'one'], spores: ['kalimba', 'fall'], roots: ['nylon', 'low'],
   rift: ['sync', 'fall'], hex: ['oboe', 'one'], siphon: ['glass', 'fall'], hound: ['sawlead', 'low'],
+  barrage: ['vibes', 'arp'], breath: ['sax', 'fall'], wall: ['organ', 'stab'], blizzard: ['strings', 'stab'], shards: ['glock', 'arp'],
+  smite: ['sync', 'one'], orb: ['pulse12', 'up'], scythe: ['cello', 'fall'], plague: ['clarinet', 'fall'], seed: ['banjo', 'two'], ricochet: ['guitar', 'arp'],
 };
 // a fused rune plays the chord in its element's big voice
 export const FUSION_VOICE = { arcane: 'choir', fire: 'brass', frost: 'bell', volt: 'b3', void: 'warmpad', nature: 'harp', steel: 'steel' };

@@ -83,7 +83,7 @@ export class RunScene extends Phaser.Scene {
       const acc = run.slotAccents(); w.ac.clear();
       for (let i = 0; i < n; i++) { const a = acc[i], x = (i - (n - 1) / 2) * sp; if (a > 0) { const bw = a === 2 ? size * 0.7 : size * 0.32; w.ac.fillStyle(a === 2 ? 0xffcd75 : 0x9a94b8, a === 2 ? 1 : 0.8); w.ac.fillRect(x - bw / 2, size / 2 + 6, bw, 2); } }   // under the firing flash (+2..+5), so the two never read as one
       for (let i = 0; i < n; i++) { const q = run.wheel[i], s = w.slots[i]; s.im.setFrame(q ? 'rune_' + q.id : 'slot_empty'); s.lv.setText(q ? (q.fused ? '' : q.lvl >= MAX_RUNE_LVL ? 'MAX' : String(q.lvl)) : ''); s.res.setText(run.res[i] ? '+' + run.res[i] : ''); }
-      for (const t of w.links) { const a = run.wheel[t.pair[0]], b = run.wheel[t.pair[1]], f = a && b && fusionOf(a.id, b.id), ready = f && a.lvl >= MAX_RUNE_LVL && b.lvl >= MAX_RUNE_LVL; t.setVisible(!!f); if (f) { t.setText(ready ? 'FUSE' : 'o-o').setColor(ready ? C.gold : C.dim); } }
+      for (const t of w.links) { const a = run.wheel[t.pair[0]], b = run.wheel[t.pair[1]], f = a && b && fusionOf(a.id, b.id), ready = f && a.lvl >= MAX_RUNE_LVL && b.lvl >= MAX_RUNE_LVL; t.setVisible(!!f && (ready || !f.duet)); if (f) { t.setText(ready ? 'FUSE' : 'o-o').setColor(ready ? C.gold : C.dim); } }
     };
     w.refresh(); return w;
   }
@@ -223,9 +223,9 @@ export class RunScene extends Phaser.Scene {
       const R = RUNES[opt.id]; icon = 'rune_' + opt.id; name = R.name; col = ELEM[R.elem].c;
       if (opt.kind === 'rune') { tag = `NEW  ${ELEM[R.elem].name.toUpperCase()}${R.type === 'mod' ? '' : ' SPELL'}  -  ${GENRES[ELEM_GENRE[R.elem]].name.toUpperCase()}`; desc = R.desc; }
       else { tag = `UPGRADE  LV ${opt.lvl} > ${opt.lvl + 1}${opt.lvl + 1 >= MAX_RUNE_LVL ? '  (MAX)' : ''}`; desc = R.up[opt.lvl - 1]; }
-      const fp = fusionPartners(opt.id); if (fp.length && h >= 70) desc += '\nFuses with ' + fp.map(id => RUNES[id].name).join(' or ') + ' (both MAX, side by side)';
+      const fp = fusionPartners(opt.id); if (fp.length && h >= 70) desc += '\nSignature fusion with ' + fp.map(id => RUNES[id].name).join(' or ') + ' (both MAX, side by side)';
     } else if (opt.kind === 'fuse') {
-      const R = RUNES[opt.id]; icon = 'rune_' + opt.id; name = R.name; col = 0xffcd75; tag = `FUSION  ${RUNES[opt.a].name} + ${RUNES[opt.b].name}`; desc = R.desc + '\nMerges both runes into one and frees a slot.';
+      const R = RUNES[opt.id]; icon = 'rune_' + opt.id; name = R.name; col = 0xffcd75; tag = `FUSION  ${RUNES[opt.a].name} + ${RUNES[opt.b].name}`; desc = R.desc + (R.duet ? '' : '\nMerges both runes into one and frees a slot.');
     } else if (opt.kind === 'passive') { const P = PASSIVES[opt.id]; icon = P.icon; name = P.name; tag = `TOME  ${opt.lvl + 1}/${P.max}`; desc = P.desc; tint = 0xa7f070; col = 0xa7f070; }
     else if (opt.kind === 'relic') { const R = RELICS[opt.id]; icon = R.icon; name = R.name; tag = R.pact ? 'PACT  -  free, but read it twice' : 'RELIC'; desc = R.desc; tint = R.pact ? 0xff5c7a : 0xffcd75; col = R.pact ? 0xff5c7a : 0xffcd75; }
     else if (opt.kind === 'gold') { icon = 'i_coin'; name = `${opt.v} Gold`; tag = 'TREASURE'; desc = 'A little pocket money.'; tint = 0xffcd75; col = 0xffcd75; }
@@ -288,13 +288,15 @@ export class RunScene extends Phaser.Scene {
     });
     const wy = top + 46 + d.offers.length * (ch + 5) + 28;
     this.editWheel(o, wy, () => {});
-    const ny = wy + 62, nb = BIOMES[(run.stage.n + 1) % BIOMES.length];
-    txt(this, o, x, ny, `NEXT: STAGE ${run.stage.n + 2}  ${nb.name}`, 12, hexs(nb.acc), 0.5, 0.5, { bold: true });
+    // two roads on: each is a place and a twist. Before the finale the places differ.
+    const ny = wy + 62, same = d.next[0].biome === d.next[1].biome;
+    txt(this, o, x, ny, same ? `NEXT: STAGE ${run.stage.n + 2}  ${d.next[0].biome.name}` : `STAGE ${run.stage.n + 2}: WHERE NEXT?`, 12, same ? hexs(d.next[0].biome.acc) : C.text, 0.5, 0.5, { bold: true });
     d.next.forEach((mu, i) => {
-      const b = btn(this, o, x + (i ? 86 : -86), ny + 44, 164, 62, mu.name, () => { this.closeOverlay(); run.startStage(run.stage.n + 1, mu.id); }, { size: 13, fill: 0x2a1640, border: nb.acc, sfx: 'pick' });
-      b.label.y = -18; txt(this, b, 0, 0, mu.desc, 9, C.red); txt(this, b, 0, 14, mu.bonus || 'no bonus', 9, C.green);
+      const nb = mu.biome;
+      const b = btn(this, o, x + (i ? 86 : -86), ny + 48, 164, 72, same ? mu.name : nb.name, () => { this.closeOverlay(); run.startStage(run.stage.n + 1, mu.id, nb.id); }, { size: same ? 13 : 12, color: same ? C.text : hexs(nb.acc), fill: 0x2a1640, border: nb.acc, sfx: 'pick' });
+      b.label.y = -24; if (!same) txt(this, b, 0, -10, mu.name, 10, C.text); txt(this, b, 0, 5, mu.desc, 9, C.red); txt(this, b, 0, 19, mu.bonus || 'no bonus', 9, C.green);
     });
-    if (run.c.cleared >= 5) btn(this, o, x, ny + 100, 220, 30, 'TAKE A BOW  (end run, bank echoes)', () => { run.state = 'won'; this.openOverlay('over'); }, { size: 10, color: C.gold });
+    if (run.c.cleared >= 5) btn(this, o, x, ny + 108, 220, 30, 'TAKE A BOW  (end run, bank echoes)', () => { run.state = 'won'; this.openOverlay('over'); }, { size: 10, color: C.gold });
   }
 
   ovPause(o) {
