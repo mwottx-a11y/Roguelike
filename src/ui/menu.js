@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { G, C, makeRoot, txt, img, btn, panel, tap, clear, hexs } from './kit.js';
-import { ELEM_GENRE, GENRES } from '../music.js';
+import { ELEM_GENRE, GENRES, RUNE_CHAIR, CHAIR_NAME } from '../music.js';
 import { ALL_STYLES, mixForStyle } from '../blend.js';
 import { save, persist, resetSave, metaLvl, checkFeats, metaTotals, loadRun, clearRun } from '../save.js';
 import { Run } from '../game.js';
@@ -165,7 +165,7 @@ export class MenuScene extends Phaser.Scene {
     const items = RUNE_IDS.map(id => { const R = RUNES[id], own = save.runes.includes(id); return { icon: 'rune_' + id, dim: !own, lock: !own, sub: own ? '' : R.feat ? 'FEAT' : String(R.cost), subColor: C.gold }; });
     this.grid('RUNES', items, (it, i) => {
       const id = RUNE_IDS[i], R = RUNES[id], own = save.runes.includes(id), feat = R.feat && FEATS.find(f => f.id === R.feat);
-      const d = { name: R.name, color: hexs(ELEM[R.elem].c), desc: `${ELEM[R.elem].name} ${R.type === 'mod' ? '' : 'spell'}  -  plays ${GENRES[ELEM_GENRE[R.elem]].name}\n${R.desc}` };
+      const d = { name: R.name, color: hexs(ELEM[R.elem].c), desc: `${ELEM[R.elem].name} ${R.type === 'mod' ? '' : 'spell'}  -  plays ${GENRES[ELEM_GENRE[R.elem]].name} ${R.type === 'mod' ? 'hand percussion' : RUNE_CHAIR[id] ? CHAIR_NAME[RUNE_CHAIR[id][0]].toLowerCase() : ''}\n${R.desc}` };
       if (own) d.note = 'IN YOUR POOL';
       else if (feat) { d.note = `Feat: ${feat.desc}`; d.noteColor = C.gold; }
       else d.button = { label: `UNLOCK   ${R.cost}`, ok: save.echoes >= R.cost, cb: () => { save.echoes -= R.cost; save.runes.push(id); persist(); this.build(); } };

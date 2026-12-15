@@ -10,7 +10,7 @@
 //   sound effects ───────────────────────────────────────────────────────────────────────────────────┘
 import { Song, genreMix, ELEM_GENRE, MODES, accentLevels } from './music.js';
 import { GENRES } from './genres/index.js';
-import { layerEvents, tempoOf } from './blend.js';
+import { layerEvents, tempoOf, allocate, seats, layersOf } from './blend.js';
 import { Mixer, DROP_HOLD } from './mixer.js';
 import { Synth, ELEM_INST, LOUD, mtof } from './synth.js';
 
@@ -41,8 +41,9 @@ function heldness(song, g) {
 }
 // a song's player for this layer against the pack's reference patch, in the layer's role (synth.js LOUD): the gain
 // that keeps the band's calibrated balance when the song brought someone else
-function bandGain(song, g, part, ii) {
-  const b = song.band(g), ref = GENRES[g].inst, P = part === 'lead' ? b.lead[ii] : b[part], R = part === 'lead' ? ref.lead[ii] : ref[part], k = ROLE[part];
+// (inst: the layer's own instrument when a hired rune brought one; otherwise the song's player for that part)
+function bandGain(song, g, part, ii, inst) {
+  const b = song.band(g), ref = GENRES[g].inst, P = inst || (part === 'lead' ? b.lead[ii] : b[part]), R = part === 'lead' ? ref.lead[ii] : ref[part], k = ROLE[part];
   if (k === undefined || P === R || !LOUD[P] || !LOUD[R]) return { bi: P, bk: 1 };
   let dB = LOUD[R][k] - LOUD[P][k];
   if (part === 'color') { const w = heldness(song, g); dB = (1 - w) * dB + w * (LOUD[R][3] - LOUD[P][3]); }
@@ -132,10 +133,11 @@ export class Audio {
   }
   // elemWeights: { fire: 5, frost: 2, ... } from the runes on the wheel. o.first = element of slot 0 (it calls
   // the tune), o.now = cut on the next downbeat instead of mixing (menus).
-  setMix(elemWeights, o = {}) { this.mix = genreMix(elemWeights); this.mixer.cue(this.mix, { first: ELEM_GENRE[o.first], now: o.now }); }
+  // o.chairs = the band the wheel has hired (music.js chairsOf): which spell plays the drums, the bass and so on.
+  setMix(elemWeights, o = {}) { this.mix = genreMix(elemWeights); this.chairs = o.chairs || null; this.mixer.cue(this.mix, { first: ELEM_GENRE[o.first], now: o.now, chairs: this.chairs }); }
   info() { return this.song ? this.mixer.air.style.name + ' in ' + this.song.keyLabel : ''; }
   // the tempo the cued classes ask for (blend.js tempoOf): the menu's record player turns at it
-  tempo() { return tempoOf(this.mix); }
+  tempo() { return tempoOf(this.mix, this.chairs); }
   decks() { return this.mixer.decks(); }
   stats() { return { tier: this.scene ? this.scene.tier : 2, level: this.mixer.level, live: this.syn && this.ctx ? this.syn.live(this.ctx.currentTime) : 0, late: this.late, steps: this.steps, seed: this.song ? this.song.seed : 0 }; }
   takeToast() { return this.toasts.shift() || null; }
@@ -196,12 +198,10 @@ export class Audio {
     else if (fig === 'fall') { const sc = f.chord.scale; let x = n - 1; while (!sc.includes(tone(x)) && x > n - 4) x--; N(x, t + gap, len, v * 0.8); }
   }
 
-  // A downbeat: ask the DJ for the scene, resolve its layers to events, move the desk.
-  newBar(m, t, bd) {
-    const song = this.song; song.setVariant(m.boss ? 'boss' : null);
-    const sc = this.mixer.bar(m), T = sc.table, barSec = bd * m.beats;
-    sc.beats = m.beats; sc.unit = m.unit; sc.frame = song.frame(sc.idx, m.beats, m.unit);
-    sc.feel = song.band(sc.feelG).feel; sc.warp = sc.feel.s8 !== 0.5 || (m.unit === 4 && sc.feel.s16 !== 0.5); this.syn.swing = sc.feel.s8;
+  // A scene's layers as event lists with their instruments, gains and routes. (Also resolves the band of a wheel that
+  // does not exist yet: audition.)
+  resolve(sc, m) {
+    const song = this.song, T = sc.table;
     const L = [];
     for (const l of sc.layers) {
       let ev = layerEvents(song, T, l, sc.idx, m.beats, m.unit);
@@ -214,13 +214,22 @@ export class Audio {
         if (l.part === 'menace') L.push({ ...row, ev: ev.map(list => list.map(e => ({ o: e.o, d: e.d, v: e.v, p: e.p, n: e.n - 12 }))), gain: g * 0.6, dbl: true });
         continue;
       }
-      const bg = l.part === 'kit' || l.part === 'tops' ? { bi: null, bk: 1 } : bandGain(song, l.part === 'lead' ? l.ig : l.g, l.part, l.ii | 0);
+      const bg = l.part === 'kit' || l.part === 'tops' ? { bi: null, bk: 1 } : bandGain(song, l.part === 'lead' ? l.ig : l.g, l.part, l.ii | 0, l.inst);
       L.push({ g: l.g, part: l.part, ev, inst: l.inst, bi: bg.bi, bk: bg.bk, maxP: Math.min(sc.maxP[l.part], l.onlyP == null ? 3 : l.onlyP), kit: GENRES[l.g].drumKit, dbl: !!l.dbl,
         gain: l.lvl * PART_GAIN[l.part] * ((CAL[l.g] && CAL[l.g][l.part]) || 1) * (isIn && sc.enterBar === 1 ? 0.6 : 1),
         route: l.part === 'kit' || l.part === 'bass' ? this.rDry : isIn ? this.rIn : this.rMain });
     }
-    for (const l of sc.leave) { const bg = l.part === 'tops' ? { bi: null, bk: 1 } : bandGain(song, l.g, l.part, 0); L.push({ g: l.g, part: l.part, ev: layerEvents(song, T, l, sc.idx, m.beats, m.unit), inst: l.inst, bi: bg.bi, bk: bg.bk, maxP: 1, kit: GENRES[l.g].drumKit, dbl: false, gain: l.lvl * PART_GAIN[l.part] * 0.8, route: this.rOut }); }
+    for (const l of sc.leave) { const bg = l.part === 'tops' ? { bi: null, bk: 1 } : bandGain(song, l.g, l.part, 0, l.inst); L.push({ g: l.g, part: l.part, ev: layerEvents(song, T, l, sc.idx, m.beats, m.unit), inst: l.inst, bi: bg.bi, bk: bg.bk, maxP: 1, kit: GENRES[l.g].drumKit, dbl: false, gain: l.lvl * PART_GAIN[l.part] * 0.8, route: this.rOut }); }
     L.sort((a, b) => ORDER[a.part] - ORDER[b.part] || a.dbl - b.dbl);
+    return L;
+  }
+  // A downbeat: ask the DJ for the scene, resolve its layers to events, move the desk.
+  newBar(m, t, bd) {
+    const song = this.song; song.setVariant(m.boss ? 'boss' : null);
+    const sc = this.mixer.bar(m), T = sc.table, barSec = bd * m.beats;
+    sc.beats = m.beats; sc.unit = m.unit; sc.frame = song.frame(sc.idx, m.beats, m.unit);
+    sc.feel = song.band(sc.feelG).feel; sc.warp = sc.feel.s8 !== 0.5 || (m.unit === 4 && sc.feel.s16 !== 0.5); this.syn.swing = sc.feel.s8;
+    const L = this.resolve(sc, m);
     sc.L = this.solo ? L.filter(l => l.part === this.solo) : L;   // solo: one part alone, for the level measurements
     // the desk: every move is a setTargetAtTime toward where it should be by the end of the bar
     const P = (p, v, tc, at) => p.setTargetAtTime(v, at === undefined ? t : at, tc);
@@ -236,7 +245,8 @@ export class Audio {
     this.scene = sc;
   }
 
-  // Schedule one beat (or one half of it in a DROP) of the scene. booth: 1 = backstage loop, 2 = bass and chords only.
+  // Schedule one beat (or one half of it in a DROP) of the scene. booth: 1 = backstage loop, 2 = bass and chords only,
+  // 3 = an audition (the whole band, without the live scene's effects).
   playBeat(sc, beat, half, t, bd, booth) {
     const syn = this.syn, F = sc.feel, wp = sc.warp, unit = sc.unit, tier = sc.tier; let kick = false;
     let budget = clamp(Math.round(62 * (half < 0 ? bd : bd / 2)), 4, 28) - 1;      // one voice is kept for the rune answer
@@ -244,8 +254,9 @@ export class Audio {
       const list = l.ev[beat]; if (!list) continue;
       const part = l.part, rhythm = part === 'kit' || part === 'bass';
       if (part === 'bass' && sc.noBass && !booth) continue;
-      if (booth && (part === 'lead' || part === 'color' || part === 'harm' || part === 'counter' || part === 'menace' || l.route === this.rOut || (booth === 2 && (part === 'kit' || part === 'tops')))) continue;
-      const maxP = booth ? Math.min(1, l.maxP) : l.maxP;
+      const back = booth === 1 || booth === 2;
+      if (back && (part === 'lead' || part === 'color' || part === 'harm' || part === 'counter' || part === 'menace' || l.route === this.rOut || (booth === 2 && (part === 'kit' || part === 'tops')))) continue;
+      const maxP = back ? Math.min(1, l.maxP) : l.maxP;
       for (const e of list) {
         if (e.p > maxP && !(part === 'lead' && e.s)) continue;
         if (half === 0 ? e.o >= 0.5 : half === 1 && e.o < 0.5) continue;
@@ -283,7 +294,7 @@ export class Audio {
 
   // ---------- no dead air: while a menu is over the game the band keeps looping the bar, muffled ----------
   hold(on, kind) {
-    on = !!on; const was = !!this.held; this.held = on ? kind || this.held || 'ov' : 0;
+    on = !!on; const was = !!this.held; this.held = on ? kind || this.held || 'ov' : 0; if (!on) this.aud = null;
     if (!this.ctx || !this.mlp || on === was) return;
     const t = this.ctx.currentTime;
     this.mlp.frequency.setTargetAtTime(on ? 650 : 18000, t, on ? 0.08 : 0.3);
@@ -294,11 +305,36 @@ export class Audio {
   idle(dt) {
     const c = this.ctx, sc = this.scene || this.booth; if (!c || !this.held || !this.opts.music || !sc || c.state !== 'running') return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    const now = c.currentTime, bd = clamp(this.holdBd, 0.16, 0.6);
+    const A = this.aud, now = c.currentTime, bd = clamp(this.holdBd, 0.16, 0.6) / (A ? A.ratio : 1);
     if (this.hT < now + 0.005) { const k = Math.ceil((now + 0.005 - this.hT) / bd); this.hT += k * bd; this.hBeat += k; }   // after a stall: skip whole beats, stay on the grid
     if (this.hT - now > 0.07) return;                                       // one beat at a time, up to 70 ms ahead, timed by the audio clock
-    if (this.hT >= this.quiet) this.playBeat(sc, this.hBeat % sc.beats, -1, this.hT, bd, this.held === 'over' ? 2 : 1);
+    if (A) {                                                               // an audition: the song goes on, bar by bar, with the band being tried
+      if (!A.sc || this.hBeat % sc.beats === 0) A.sc = this.audScene(A, sc, A.idx++);
+      this.syn.swing = A.sc.feel.s8; if (this.hT >= this.quiet) this.playBeat(A.sc, this.hBeat % sc.beats, -1, this.hT, bd, 3);
+    } else { if (sc.feel) this.syn.swing = sc.feel.s8; if (this.hT >= this.quiet) this.playBeat(sc, this.hBeat % sc.beats, -1, this.hT, bd, this.held === 'over' ? 2 : 1); }
     this.hT += bd; this.hBeat++;
+  }
+  // ---------- audition: hear a band before hiring it ----------
+  // While a menu holds the music, play the song on with the band another wheel would seat, in the open instead of
+  // muffled. spec = game.js mixOf of that wheel; ratio = its tempo against the one playing. audition(null) goes back
+  // to the muffled loop. The mixer is never touched: nothing changes until the pick is made.
+  audition(spec, ratio = 1) {
+    const c = this.ctx, base = this.scene || this.booth;
+    if (!c || !this.held || !this.song || !this.mlp || !base || (!spec && !this.aud)) { this.aud = null; return false; }
+    const t = c.currentTime, on = !!spec;
+    this.aud = on ? { T: allocate(seats(genreMix(spec.w), null), null, { first: ELEM_GENRE[spec.first], chairs: spec.chairs || null }), ratio: clamp(ratio || 1, 0.6, 1.7), idx: base.idx | 0, sc: null } : null;
+    this.mlp.frequency.setTargetAtTime(on ? 18000 : 650, t, on ? 0.05 : 0.08); this.music.gain.setTargetAtTime(on ? 0.45 : 0.32, t, 0.08);
+    return on;
+  }
+  // one bar of the audition as a scene playBeat can play: the whole band, nothing held back
+  audScene(A, base, idx) {
+    const song = this.song, beats = base.beats, unit = base.unit, T = A.T, i = song.wrap(idx), refrain = song.partOf(i) === 'R';
+    const layers = layersOf(T, i >> 2, song).filter(l => l.part !== 'menace' && !l.dbl && (l.part !== 'harm' || refrain));
+    const maxP = { kit: 3, tops: 3, bass: 3, comp: 3, color: 3, lead: 3, counter: 3, harm: 3, pad: 3, menace: 3 };
+    const sc = { idx: i, table: T, layers, leave: [], entering: null, enterBar: 0, maxP, tier: 2, beats, unit, frame: song.frame(i, beats, unit), noBass: false, roll: null, fx: {}, drop: false, pump: 0 };
+    sc.feel = song.band(T.feelG).feel; sc.warp = sc.feel.s8 !== 0.5 || (unit === 4 && sc.feel.s16 !== 0.5);
+    sc.L = this.resolve(sc, { beats, unit });
+    return sc;
   }
   // how long after the game fires a wheel step the player hears it: the scheduling lead plus what the device adds
   lag() { const c = this.ctx; if (!c || !this.opts.music) return 0; const o = c.outputLatency || c.baseLatency || 0; return 0.03 + (o > 0 && o < 0.3 ? o : 0); }

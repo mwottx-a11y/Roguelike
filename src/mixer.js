@@ -39,14 +39,15 @@ export class Mixer {
   constructor() { this.mix = [['baroque', 1]]; this.first = null; this.reset(null); }
   // a new song: the wish goes on air directly. intro = two bars of rhythm section before the tune starts.
   reset(song, o = {}) {
-    this.song = song; this.air = allocate(seats(this.mix, null), null, { first: this.first });
+    this.song = song; this.air = allocate(seats(this.mix, null), null, { first: this.first, chairs: this.chairs });
     this.N = song ? song.len : 16; this.cycle = 0; this.round = false;
     this.idx = o.intro ? this.N - 3 : -1; this.intro = o.intro ? 2 : 0; this.inIntro = !!o.intro; this.bars = 0; this.pend = null; this.dwell = 0; this.enter = null;
     this.en = { E: 0.3, base: 0, level: 2, kills: -1, wait: 0 }; this.meter = ''; this.boss = false; this.dropOn = false; this.now = false;
     this.styleId = this.air.style.id; this.styleBars = 0; this.level = 2; this.onAir = null;
   }
   // the wheel changed. now = no blend, cut on the next downbeat (menus, the record player)
-  cue(mix, o = {}) { this.mix = mix && mix.length ? mix : [['baroque', 1]]; this.first = o.first || null; if (o.now) this.now = true; }
+  // o.chairs: the band the wheel has hired (music.js chairsOf); without it the classes' shares alone seat the band
+  cue(mix, o = {}) { this.mix = mix && mix.length ? mix : [['baroque', 1]]; this.first = o.first || null; this.chairs = o.chairs || null; if (o.now) this.now = true; }
 
   // Called on every downbeat with the step payload. The only place the state changes. Returns the Scene.
   bar(m) {
@@ -59,9 +60,9 @@ export class Mixer {
     if (cutMeter) { const up = Math.ceil(this.idx / 4) * 4, pickup = m.beat > 0 && !m.drop; if (up >= N && this.idx > 0 && !pickup) came(); this.idx = (up + (pickup ? N - 1 : 0)) % N; }   // a new meter starts a new phrase; entered mid-wheel, the rest of this turn is the pickup bar before it
     if (dropIn && DROP_HOLD) this.idx = N - 4;                             // the drop is the refrain's last phrase: the hook, full band
     const bd = m.dur * (m.drop && DROP_HOLD ? 2 : 1), tier = tierOf(bd), prev = this.air, fx = {};
-    const want = allocate(seats(this.mix, prev), prev, { first: this.first });
+    const want = allocate(seats(this.mix, prev), prev, { first: this.first, chairs: this.chairs });
     const kc = want.own.kit !== prev.own.kit, bc = want.own.bass !== prev.own.bass;
-    const hold = () => allocate(seats(this.mix, prev), prev, { first: this.first, keep: { kit: prev.own.kit, bass: prev.own.bass } });
+    const hold = () => allocate(seats(this.mix, prev), prev, { first: this.first, chairs: this.chairs, keep: { kit: prev.own.kit, bass: prev.own.bass } });
     let state = 'steady', toast = null, noBass = false, roll = null, rollKit = null, leave = [];
     if (this.dwell > 0) this.dwell--;
     if (cutMeter || bossIn || dropIn) this.intro = 0;                      // a hard cut ends the intro: the tune is in

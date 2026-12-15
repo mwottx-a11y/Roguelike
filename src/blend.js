@@ -5,6 +5,12 @@
 // genre bids for stems with share x hook (the stems that genre is famous for). One kit and one bass, ever;
 // hats and chords are layered at equal power; the tune is traded phrase by phrase; the smallest seat adds its
 // colour. Two genres that both hold a real share form a named hybrid with its own signature devices.
+//
+// Over that sits the band the wheel has actually hired (opt.chairs, music.js chairsOf): every spell is a musician
+// with a chair. A chair somebody holds goes to that spell's genre and instrument whatever its class's share, and
+// is played in full; a chair nobody holds stays with the auction's winner as a session player (core figures
+// only, a little quieter, no colour part at all). So each rune taken or upgraded moves one named thing in the
+// band. Without opt.chairs (menus, the record player, tools) the auction alone decides, as before.
 import { GENRES } from './genres/index.js';
 import { harmOf } from './layers.js';
 
@@ -78,8 +84,14 @@ export function allocate(st, prev, opt = {}) {
   if (b) { const key = [a, b].sort().join('+'); if (x >= (prev && prev.hybrid === key ? ZONE_OUT : ZONE_IN)) hybrid = key; }
   const row = hybrid ? HYBRIDS[hybrid] : null, pin = row ? row.pin : {};
   const exclOf = g => GENRES[g].excl || { take: 0.25, keep: 0.2 };
+  // the hired band: who holds a chair (the highest level; a tie goes to the genre already playing it, then to the earlier slot)
+  const ch = opt.chairs || null, list = part => (ch && ch[part]) || [];
+  const holder = part => { const c = list(part); if (!c.length) return null; const inc = prev && prev.own && prev.own[part]; return c.find(q => q.lvl === c[0].lvl && q.g === inc) || c[0]; };
+  const hired = new Set(); if (ch) for (const part of ['kit', 'bass', 'comp', 'lead', 'color']) for (const c of list(part)) hired.add(c.g);
+  const hk = holder('kit'), hb = holder('bass'), hc = holder('color');
   const excl = part => {
-    const kept = opt.keep && opt.keep[part]; if (kept && share[kept] != null) return kept;
+    const kept = opt.keep && opt.keep[part]; if (kept && (share[kept] != null || hired.has(kept))) return kept;
+    const h = part === 'kit' ? hk : part === 'bass' ? hb : null; if (h) return h.g;
     if (pin[part]) return pin[part];
     let best = null, bb = -1;
     for (const g of ids) {
@@ -100,11 +112,32 @@ export function allocate(st, prev, opt = {}) {
     for (const p of c) out[p[0]] = Math.sqrt(p[1] / t2);          // squares sum to 1: an equal-power crossfade
     return out;
   };
-  const own = { kit: excl('kit'), bass: excl('bass'), color: ids.length > 1 ? (pin.color || ids[ids.length - 1]) : a };
-  const lvl = { tops: shared('tops'), comp: shared('comp'), color: clamp(0.5 + 1.5 * share[own.color], 0.5, 1) };
+  const own = { kit: excl('kit'), bass: excl('bass'), color: hc ? hc.g : ids.length > 1 ? (pin.color || ids[ids.length - 1]) : a };
+  const lvl = { tops: shared('tops'), comp: shared('comp'), color: hc ? 1 : clamp(0.5 + 1.5 * (share[own.color] || 0), 0.5, 1) };
+  // who is a session player, whose instrument each hired chair plays, and how much of the part (by the rune's level)
+  const sess = {}, inst = { comp: {}, lead: {} }, plv = {}, who = { kit: null, bass: null, color: null, comp: [], lead: [] };
+  if (ch) {
+    const power = pairs => { const tot = pairs.reduce((n, p) => n + p[1], 0), o = {}; for (const p of pairs) o[p[0]] = Math.sqrt(p[1] / tot); return o; };
+    sess.kit = !hk || own.kit !== hk.g; sess.bass = !hb || own.bass !== hb.g; sess.color = !hc;
+    if (!sess.kit) { plv.kit = hk.lvl; who.kit = hk.by; } if (!sess.bass) { plv.bass = hb.lvl; who.bass = hb.by; inst.bass = hb; } if (hc) { plv.color = hc.lvl; who.color = hc.by; inst.color = hc; }
+    // chords: the two best hired players (of different genres) share them; with none, the auction's winner alone, as a session player
+    const cg = []; for (const c of list('comp')) if (!cg.some(q => q.g === c.g)) cg.push(c);
+    if (cg.length) { lvl.comp = power(cg.slice(0, 2).map(c => [c.g, c.lvl])); for (const c of cg.slice(0, 2)) { inst.comp[c.g] = c; who.comp.push(c.by); } plv.comp = cg[0].lvl; }
+    else { sess.comp = true; const top = Object.keys(lvl.comp)[0]; lvl.comp = { [top]: 1 }; }
+    // hats and percussion follow the drummer; the modifiers' hand drums (latin) play beside them, or a second drummer's hats do
+    const pc = ch.perc > 0 ? clamp(0.3 + 0.1 * ch.perc, 0.3, 1) : 0, kit2 = list('kit').find(c => c.g !== own.kit);
+    if (!sess.kit || pc) {
+      const t = [[own.kit, 1]]; if (pc && own.kit !== 'latin') t.push(['latin', pc]); else if (kit2 && !sess.kit) t.push([kit2.g, 0.5]);
+      lvl.tops = power(t);
+    }
+    sess.tops = sess.kit; plv.tops = plv.kit;                             // the drummer's own hats are as full as the kit
+    sess.lead = !list('lead').length;
+  }
   // the tune: three phrase slots by largest remainder; the leader states it, the smallest holder takes the
   // bridge, and the last A is a tutti (the runner-up doubles the same notes an octave away)
-  const lb = ids.map(g => [g, share[g] * GENRES[g].hook.lead * (opt.first === g ? 1.25 : 1)]).sort((p, q) => q[1] - p[1]);
+  // (with soloists on the wheel the tune is theirs alone, shared by level; otherwise the classes bid for it)
+  const solo = {}; for (const c of list('lead')) { solo[c.g] = (solo[c.g] || 0) + c.lvl; if (!inst.lead[c.g]) { inst.lead[c.g] = c; who.lead.push(c.by); } }
+  const lb = (Object.keys(solo).length ? Object.keys(solo).map(g => [g, solo[g] * GENRES[g].hook.lead * (opt.first === g ? 1.25 : 1)]) : ids.map(g => [g, share[g] * GENRES[g].hook.lead * (opt.first === g ? 1.25 : 1)])).sort((p, q) => q[1] - p[1]);
   const lt = lb.reduce((n, p) => n + p[1], 0), n = {}; let left = 3;
   for (const p of lb) { n[p[0]] = Math.floor(p[1] / lt * 3); left -= n[p[0]]; }
   for (const p of lb.slice().sort((p, q) => (q[1] / lt * 3) % 1 - (p[1] / lt * 3) % 1)) if (left > 0) { n[p[0]]++; left--; }
@@ -121,40 +154,52 @@ export function allocate(st, prev, opt = {}) {
   const name = hybrid ? row.name + (guest ? ' feat. ' + GENRES[guest].name : '') : GENRES[a].name + (b ? ' with ' + GENRES[own.color].spice : '');
   // feelG: the genre whose hats lead sets the band's feel (its song's swing; see Song.band)
   return { seats: ids, share, own, lvl, lead, feelG: primary, pump, hybrid, dev, swap: row ? row.swap : null,
-    style: { id: hybrid || a, name, a, b, guest, x } };
+    style: { id: hybrid || a, name, a, b, guest, x }, hired: !!ch, sess, inst, plv, who };
 }
 export const styleOf = table => table.style;
 // do two tables put the same players on the same stems? (levels may differ)
 export function sameBand(p, q) {
   return p.own.kit === q.own.kit && p.own.bass === q.own.bass && p.own.color === q.own.color && p.hybrid === q.hybrid
-    && Object.keys(p.lvl.tops).join() === Object.keys(q.lvl.tops).join() && Object.keys(p.lvl.comp).join() === Object.keys(q.lvl.comp).join();
+    && Object.keys(p.lvl.tops).join() === Object.keys(q.lvl.tops).join() && Object.keys(p.lvl.comp).join() === Object.keys(q.lvl.comp).join()
+    && !!(p.sess && p.sess.color) === !!(q.sess && q.sess.color);
 }
 
 // The wheel's tempo: the seated genres' tempos, weighted by share squared, so the strongest class sets the pace
 // and a strong second pulls it towards its own, as a DJ meets two records in the middle. mix = genreMix output.
-export function tempoOf(mix) {
+// With a drummer on the wheel (chairs.kit) the pace is half the drummer's own and half the classes'.
+export function tempoOf(mix, chairs) {
   let w = 0, t = 0; for (const s of seats(mix, null)) { const k = s.share * s.share; w += k; t += k * (GENRES[s.g].tempo || 1); }
-  return w > 0 ? t / w : 1;
+  const base = w > 0 ? t / w : 1, d = chairs && chairs.kit && chairs.kit[0];
+  return d ? 0.5 * base + 0.5 * (GENRES[d.g].tempo || 1) : base;
 }
 
 // The layers of a bar. rep = which phrase of the AABA form (0..3). song (optional) supplies this song's players
 // (Song.band); without one the packs' reference instruments are used.
-const leadInst = (song, g, i) => (song ? song.band(g) : GENRES[g].inst).lead[i];
+const bandLead = (song, g, i) => (song ? song.band(g) : GENRES[g].inst).lead[i];
+// the instrument a hired chair plays in this song: one of the rune's own pool (c = a chair entry of chairsOf)
+export const chairInst = (song, c) => (c && c.pool ? (song ? song.pick(c.id, c.pool) : c.pool[0]) : null);
+const SESSION_LVL = 0.85;                                                  // a session player sits a little under a hired one
 export function layersOf(T, rep, song) {
-  const L = [{ g: T.own.kit, part: 'kit', lvl: 1 }, { g: T.own.bass, part: 'bass', lvl: 1 }];
+  const S = T.sess || {}, I = T.inst || {}, V = T.plv || {};
+  // how much of its part a chair plays: a session player the core (1), a hired one more as the rune levels (2, then everything from level 3)
+  const full = part => (S[part] ? 1 : V[part] == null ? 3 : V[part] >= 3 ? 3 : 2), vol = part => (S[part] ? SESSION_LVL : 1);
+  const P = (o, part) => { const p = full(part); if (p < 3) o.onlyP = p; return o; };
+  // a genre's lead player: its soloist rune's instrument when it has one (the second player is then the song's other one)
+  const leadInst = (g, i) => { const mine = chairInst(song, I.lead && I.lead[g]); if (!mine) return bandLead(song, g, i); if (!i) return mine; const b = bandLead(song, g, 1); return b !== mine ? b : bandLead(song, g, 0); };
+  const L = [P({ g: T.own.kit, part: 'kit', lvl: vol('kit') }, 'kit'), P({ g: T.own.bass, part: 'bass', lvl: vol('bass'), inst: chairInst(song, I.bass) || undefined }, 'bass')];
   const slot = song ? song.leadSlot(rep) : rep & 3, ld = T.lead[slot];
-  L.push({ g: ld.g, part: 'lead', lvl: 1, inst: leadInst(song, ld.g, ld.alt ? 1 : 0), ig: ld.g, ii: ld.alt ? 1 : 0 });
-  let k = 0; for (const g in T.lvl.comp) L.push({ g, part: 'comp', lvl: T.lvl.comp[g], onlyP: k++ ? 1 : 3 });   // the weaker layer plays its core only
-  k = 0; for (const g in T.lvl.tops) L.push({ g, part: 'tops', lvl: T.lvl.tops[g], onlyP: k++ ? 1 : 3 });
-  L.push({ g: T.own.color, part: 'color', lvl: T.lvl.color });
-  if (ld.dbl) { const ii = ld.dbl === ld.g ? 1 : 0; L.push({ g: ld.g, part: 'lead', lvl: 0.5, inst: leadInst(song, ld.dbl, ii), ig: ld.dbl, ii, oct: -12, dbl: 1 }); }
+  L.push({ g: ld.g, part: 'lead', lvl: 1, inst: leadInst(ld.g, ld.alt ? 1 : 0), ig: ld.g, ii: ld.alt ? 1 : 0 });
+  let k = 0; for (const g in T.lvl.comp) L.push({ g, part: 'comp', lvl: T.lvl.comp[g] * vol('comp'), onlyP: k++ ? 1 : full('comp'), inst: chairInst(song, I.comp && I.comp[g]) || undefined });   // the weaker layer plays its core only
+  k = 0; for (const g in T.lvl.tops) L.push({ g, part: 'tops', lvl: T.lvl.tops[g] * vol('tops'), onlyP: k++ ? 1 : full('tops') });
+  if (!S.color) L.push({ g: T.own.color, part: 'color', lvl: T.lvl.color, inst: chairInst(song, I.color) || undefined });
+  if (ld.dbl && !S.lead) { const ii = ld.dbl === ld.g ? 1 : 0; L.push({ g: ld.g, part: 'lead', lvl: 0.5, inst: leadInst(ld.dbl, ii), ig: ld.dbl, ii, oct: -12, dbl: 1 }); }
   // The song's own voices (layers.js). They are always offered; the mixer decides bar by bar which ones play.
   // The counter-melody goes to another class's lead player when the band has one, else to the leader's second.
   if (song) {
-    const mine = leadInst(song, ld.g, ld.alt ? 1 : 0), og = (T.lead.find(x => x.g !== ld.g) || ld).g;
-    let ci = leadInst(song, og, og === ld.g ? (ld.alt ? 0 : 1) : 0); if (ci === mine) ci = song.band(og).color;
+    const mine = leadInst(ld.g, ld.alt ? 1 : 0), og = (T.lead.find(x => x.g !== ld.g) || ld).g;
+    let ci = leadInst(og, og === ld.g ? (ld.alt ? 0 : 1) : 0); if (ci === mine) ci = song.band(og).color;
     L.push({ g: og, part: 'counter', lvl: 1, inst: ci });
-    if (!T.dev.some(d => d[0] === 'thirds')) L.push({ g: ld.g, part: 'harm', lvl: 1, inst: mine });   // (a hybrid with the thirds device already sings in harmony)
+    if (!S.lead && !T.dev.some(d => d[0] === 'thirds')) L.push({ g: ld.g, part: 'harm', lvl: 1, inst: mine });   // (a hybrid with the thirds device already sings in harmony; a session soloist sings alone)
     L.push({ g: T.own.color, part: 'pad', lvl: 1, inst: song.padInst });
     L.push({ g: ld.g, part: 'menace', lvl: 1, inst: song.menaceInst });
   }
@@ -205,7 +250,7 @@ export const DEVICES = {
   },
   // a harmony voice under the tune: the nearest chord tone a third to a sixth below
   thirds(ev, f, L, T, song) {
-    const partner = T.style.a === L.g ? T.style.b : T.style.a, inst = leadInst(song, partner || L.g, 0);
+    const partner = T.style.a === L.g ? T.style.b : T.style.a, inst = bandLead(song, partner || L.g, 0);
     for (let b = 0; b < ev.length; b++) for (const e of ev[b].slice()) {
       if (typeof e.n !== 'number' || e.d < 0.5 || e.echo) continue;
       for (let k = 3; k <= 9; k++) if (f.chord.pcs.includes((((e.n - k - f.tonic) % 12) + 12) % 12)) { ev[b].push({ o: e.o, n: e.n - k, d: e.d, v: e.v * 0.6, p: 3, i: inst }); break; }
@@ -250,7 +295,7 @@ export function layerEvents(song, T, L, idx, beats, unit) {
     return ev;
   }
   const base = song.stem(idx, beats, unit, L.g, L.part);
-  const devs = T.dev.filter(d => DEVICES[d[0]] && TARGET[d[0]](L, d[1])), sw = T.swap && T.swap[L.g] && T.swap[L.g][L.part];
+  const devs = T.dev.filter(d => DEVICES[d[0]] && TARGET[d[0]](L, d[1])), sw = !L.inst && T.swap && T.swap[L.g] && T.swap[L.g][L.part];
   if (!devs.length && !sw) return base;
   let C = DEVCACHE.get(song); if (!C) DEVCACHE.set(song, C = new Map());
   const key = [idx, beats, unit, song.variant || '', L.g, L.part, T.hybrid, T.own.bass, L.onlyP, L.dbl ? 1 : 0].join(':');

@@ -60,6 +60,38 @@ const LEAD_DEV = { jazz: 'above', latin: 'clave', metal: 'chug', funk: 'stab' };
 export const leadDialect = pack => { const P = pack.dialect, dev = P.dev || LEAD_DEV[pack.id]; return dev && dev !== P.dev ? { ...P, dev } : P; };
 // Each spell class has a genre. The runes on your wheel decide the band (see src/blend.js).
 export const ELEM_GENRE = { arcane: 'baroque', fire: 'metal', frost: 'jazz', volt: 'funk', void: 'synthwave', nature: 'celtic', steel: 'chiprock', mod: 'latin' };
+// Every spell is a musician: its class is its genre, and the spell itself is a chair in that genre's band with a
+// small pool of instruments (a song draws one of them). Five chairs, one spell of each class in each:
+//   kit    the drummer: the genre's kit and hats, and its feel and tempo;
+//   bass   the bassist;   comp  the chords;   lead  the tune;   color  the colour part.
+// A chair nobody on the wheel holds is played by a session player: the leading class's, core figures only.
+// Modifiers are hand percussion (latin). blend.js allocate() seats the band from these.
+export const RUNE_CHAIR = {
+  bolt: ['lead', ['flute', 'oboe', 'fiddle']], beam: ['comp', ['harpsi', 'organ']], decoy: ['bass', ['cello', 'organbass']], wisps: ['color', ['glock', 'strings']], barrage: ['kit', null],
+  fireball: ['lead', ['distlead', 'supersaw']], breath: ['comp', ['dist']], mines: ['bass', ['pickbass', 'synbass']], wall: ['color', ['choir', 'strings']], meteor: ['kit', null],
+  nova: ['lead', ['vibes', 'sax', 'clarinet']], shards: ['comp', ['piano', 'epiano']], wake: ['bass', ['upright', 'finger']], lance: ['color', ['mute', 'guitar']], blizzard: ['kit', null],
+  chain: ['lead', ['brass', 'sax', 'sync']], totem: ['comp', ['clav', 'b3']], smite: ['bass', ['slap', 'moog']], orb: ['color', ['wah', 'guitar']], dynamo: ['kit', null],
+  blades: ['lead', ['square', 'pulse12']], aegis: ['comp', ['pulse25']], wave: ['bass', ['tribass', 'synbass']], chakram: ['color', ['pluck', 'chiptri']], ricochet: ['kit', null],
+  thorns: ['lead', ['fiddle', 'whistle', 'pipes']], seed: ['comp', ['bouzouki', 'harp', 'banjo']], roots: ['bass', ['finger', 'cello']], spores: ['color', ['accordion', 'flute']], plague: ['kit', null],
+  hound: ['lead', ['supersaw', 'sawlead', 'sync']], siphon: ['comp', ['warmpad', 'strings', 'choir']], rift: ['bass', ['reese', 'moog', 'acid']], hex: ['color', ['glass', 'pluck', 'kalimba']], scythe: ['kit', null],
+};
+export const CHAIRS = ['kit', 'bass', 'comp', 'lead', 'color'];
+export const CHAIR_NAME = { kit: 'Drums', bass: 'Bass', comp: 'Chords', lead: 'Lead', color: 'Colour', perc: 'Percussion' };
+// The band a wheel puts together. players: [{ id, lvl, slot, g, mod?, parts? }] (parts: the spells a fused rune was
+// made of: it keeps both their chairs). Returns { kit, bass, comp, lead, color: [{ g, lvl, slot, id, by, pool }],
+// perc } with each chair's claimants best first: the higher level, then the earlier slot.
+export function chairsOf(players) {
+  const out = { kit: [], bass: [], comp: [], lead: [], color: [], perc: 0 };
+  for (const p of players || []) {
+    if (p.mod) { out.perc += p.lvl; continue; }
+    for (const id of p.parts || [p.id]) { const c = RUNE_CHAIR[id]; if (c) out[c[0]].push({ g: ELEM_GENRE[CHAIR_ELEM[id]], lvl: p.lvl, slot: p.slot, id, by: p.id, pool: c[1] }); }
+  }
+  for (const k of CHAIRS) out[k].sort((a, b) => b.lvl - a.lvl || a.slot - b.slot);
+  return out;
+}
+// which class each chair spell belongs to (five per class, in the order of the table above)
+const CHAIR_ELEM = {}; { const els = ['arcane', 'fire', 'frost', 'volt', 'steel', 'nature', 'void']; Object.keys(RUNE_CHAIR).forEach((id, i) => { CHAIR_ELEM[id] = els[(i / 5) | 0]; }); }
+export const chairElem = id => CHAIR_ELEM[id];
 // { fire: 5, frost: 2 } -> [['metal', 5], ['jazz', 2]] sorted by weight
 export function genreMix(elemWeights) {
   const w = {}; for (const e in elemWeights || {}) { const g = ELEM_GENRE[e]; if (g && elemWeights[e] > 0) w[g] = (w[g] || 0) + elemWeights[e]; }
@@ -113,7 +145,7 @@ const CLAVES = {
 const freeze = Object.freeze;
 const deep = o => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { freeze(o); for (const k in o) deep(o[k]); } return o; };
 // the tables above are shared by every Song and handed out inside frozen frames: freeze them once, here
-for (const tbl of [MODES, MODE_LABEL, NOTE, PROGS, DOMINANT, PREDOM, OFFTONIC, BOSS_MODE, PENTA, LEAD_DEV, ELEM_GENRE, KIT, CLAVES]) deep(tbl);
+for (const tbl of [MODES, MODE_LABEL, NOTE, PROGS, DOMINANT, PREDOM, OFFTONIC, BOSS_MODE, PENTA, LEAD_DEV, ELEM_GENRE, KIT, CLAVES, RUNE_CHAIR, CHAIR_ELEM, CHAIR_NAME]) deep(tbl);
 
 // One bar's chord and scale. 'V' is the major dominant: the bar raises the seventh, and (the boss's phrygian)
 // keeps a natural second, so the chord has a perfect fifth. In harmonic minor III and VII come from the natural
@@ -205,6 +237,8 @@ export class Song {
   // The players a genre brings to THIS song: one lead pair, bass, comp and colour patch drawn from the pack's
   // pools, and one of its feels. Seeded by song and genre, so a genre sounds the same all stage and different
   // the next. Takes a genre id or a pack object (a draft pack falls back to its inst and first feel).
+  // this song's choice from a small pool (a chair's instruments): the same all song, different from song to song
+  pick(key, pool) { return pool && pool.length ? pool[hashStr(this.seed + ':pick:' + key) % pool.length] : null; }
   band(g) {
     const pack = typeof g === 'string' ? GENRES[g] : g, id = pack.id, mine = GENRES[id] === pack;
     if (!mine && !this._draft) this._draft = new WeakMap();             // a draft pack (tools) is cached by object, never under a real id

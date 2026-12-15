@@ -408,4 +408,10 @@ export const TIPS = [
   'More wheel slots change the time signature. Six slots: 6/8, double time.',
   'Each spell class has a genre: fire is metal, frost is jazz, volt is funk...',
   'Your strongest spell class leads the band. Mix classes to mix genres.',
+  'Every spell is a musician. Each class has a drummer, a bassist, chords, a soloist and a colour player.',
+  'A chair nobody on your wheel holds is played by a session player: quieter, and only the basics.',
+  'The drummer sets the feel and half the tempo. Hire a jazz drummer and the whole band swings.',
+  'Two runes for the same chair? The higher level plays. Upgrade one to hand it the part.',
+  'HEAR on a card plays the band you would get. Pick with your ears.',
+  'Modifiers are hand percussion. Each one adds to the latin drums beside your kit.',
 ];

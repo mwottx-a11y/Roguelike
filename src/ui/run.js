@@ -2,8 +2,8 @@ import Phaser from 'phaser';
 import { G, C, makeRoot, metrics, txt, img, btn, panel, tap, box, hexs } from './kit.js';
 import { save, persist, checkFeats, saveRun, loadRun, clearRun } from '../save.js';
 import { Run, xpNeed, TUNE } from '../game.js';
-import { ELEM_GENRE, GENRES, genreMix } from '../music.js';
-import { allocate, seats, ALL_STYLES } from '../blend.js';
+import { ELEM_GENRE, GENRES, genreMix, RUNE_CHAIR, CHAIR_NAME, chairElem } from '../music.js';
+import { allocate, seats, ALL_STYLES, tempoOf } from '../blend.js';
 import { RUNES, ELEM, PASSIVES, RELICS, MAX_RUNE_LVL, BIOMES, BIOME_BY_ID, MUTATORS, fusionOf, fusionPartners } from '../data.js';
 
 // damage sources that are not a rune on the wheel
@@ -167,6 +167,40 @@ export class RunScene extends Phaser.Scene {
     h.meterSub.setText(fl ? fl.text : next ? 'NEXT: ' + dk.pending.toUpperCase() : st.name.toUpperCase()).setColor(fl || next || st.id.includes('+') ? C.gold : C.dim);
   }
   styleName(id) { const s = ALL_STYLES.find(q => q.id === id); return s ? s.name : id; }
+  // ----- the band: every spell is a musician (music.js RUNE_CHAIR)
+  // the band a wheel would seat (blend.js allocate, against what is on air so that ties stay with whoever is playing)
+  bandTable(mx) { const air = G.audio.mixer.air; return allocate(seats(genreMix(mx.w), air), air, { first: ELEM_GENRE[mx.first], chairs: mx.chairs }); }
+  // the wheel a draft option would leave. A new rune on a full wheel is tried as a seventh player: which slot it
+  // replaces has not been chosen yet.
+  mixWith(opt) { const run = this.run; if (!run.needsSlot(opt)) return run.mixIf(opt); const wh = run.wheel.slice(0, run.size).concat([{ id: opt.id, lvl: 1 }]); return run.mixOf(wh, wh.length); }
+  // a rune's chair in words: "METAL DRUMS"
+  chairLabel(id) { const R = RUNES[id], ch = RUNE_CHAIR[id]; return R.type === 'mod' ? 'LATIN PERCUSSION' : ch ? (GENRES[ELEM_GENRE[chairElem(id)]].name + ' ' + CHAIR_NAME[ch[0]]).toUpperCase() : ''; }
+  // What taking a draft option does to the band, in a few words (null: nothing you would hear in the line-up).
+  bandNote(opt) {
+    if (opt.kind !== 'rune' && opt.kind !== 'up') return null;
+    const run = this.run, R = RUNES[opt.id], mx = this.mixWith(opt); if (!mx || R.fusion) return null;
+    if (R.type === 'mod') return opt.kind === 'rune' ? (run.band && run.band.perc > 0 ? 'MORE HAND DRUMS' : 'ADDS HAND DRUMS') : null;
+    const ch = RUNE_CHAIR[opt.id]; if (!ch) return null;
+    const role = ch[0], many = role === 'comp' || role === 'lead', NAME = CHAIR_NAME[role].toUpperCase(), a = this.bandTable(run.mixOf(run.wheel)), b = this.bandTable(mx);
+    const has = T => (many ? T.who[role].includes(opt.id) : T.who[role] === opt.id), nm = id => RUNES[id].name.toUpperCase();
+    if (has(b)) {
+      if (has(a)) return opt.kind === 'up' && opt.lvl === 2 ? 'NOW PLAYS ITS FULL PART' : null;
+      const others = many ? b.who[role].filter(id => id !== opt.id) : [];
+      if (others.length) return (role === 'lead' ? 'TRADES THE LEAD WITH ' : 'SHARES CHORDS WITH ') + nm(others[0]);
+      const was = many ? a.who[role][0] : a.who[role];
+      return was ? 'TAKES ' + NAME + ' FROM ' + nm(was) : 'JOINS ON ' + NAME;
+    }
+    const cur = many ? b.who[role][0] : b.who[role];
+    return cur && cur !== opt.id ? 'SITS OUT: ' + nm(cur) + ' HAS ' + NAME : null;
+  }
+  // HEAR: the song plays on with the band this option would seat, until tapped again or the menu closes
+  hear(opt, b) {
+    const run = this.run, stop = this.audOpt === opt; this.audOpt = null;
+    for (const q of (this.ov && this.ov.hear) || []) { q.label.setText('HEAR').setColor(C.cyan); }
+    if (stop) { G.audio.audition(null); return; }
+    const mx = this.mixWith(opt); if (!mx) return;
+    if (G.audio.audition(mx, tempoOf(genreMix(mx.w), mx.chairs) / (run.gTempo || 1))) { this.audOpt = opt; b.label.setText('STOP').setColor(C.gold); }
+  }
   // What a draft option would do to the band, if it would change the style: { name, isNew }. Compared with where
   // the wheel is already heading (not with what is on air), and on a full wheel checked for every slot the new
   // rune could replace: the card only names a style when every slot gives that one.
@@ -216,6 +250,7 @@ export class RunScene extends Phaser.Scene {
   // ---------------- overlays ----------------
   openOverlay(kind, data) {
     if (this.ovRoot) this.ovRoot.destroy(true);
+    if (this.audOpt) { this.audOpt = null; G.audio.audition(null); }
     this.joy = null; this.run.input.x = this.run.input.z = 0;
     const m = this.m, o = this.ovRoot = this.add.container(0, 0).setScale(m.S).setDepth(10);
     const dim = this.add.graphics(); dim.fillStyle(0x0b0714, kind === 'over' || kind === 'pause' ? 0.88 : 0.78); dim.fillRect(0, 0, m.UW, m.UH); o.add(dim);
@@ -226,7 +261,7 @@ export class RunScene extends Phaser.Scene {
     ({ level: this.ovChoice, relic: this.ovChoice, shop: this.ovShop, pause: this.ovPause, over: this.ovOver, tut: this.ovTut })[kind].call(this, o, kind, data);
     if (kind !== 'pause' && kind !== 'tut') { o.setAlpha(0); this.tweens.add({ targets: o, alpha: 1, duration: 140 }); }
   }
-  closeOverlay() { const w = G.audio.beatIn(); G.audio.hold(false); if (w != null && this.run && this.run.state === 'play') this.run.stepT = w * this.run.stepRate();   // the wheel picks up on the loop's next beat: the pulse never breaks
+  closeOverlay() { const w = G.audio.beatIn(); this.audOpt = null; G.audio.hold(false); if (w != null && this.run && this.run.state === 'play') this.run.stepT = w * this.run.stepRate();   // the wheel picks up on the loop's next beat: the pulse never breaks
     if (this.ovRoot) this.ovRoot.destroy(true); this.ovRoot = null; this.ov = null; this.ovKind = null; this.ovData = null; this.root.setAlpha(1); this.hudTick(true);
     for (const p of this.input.manager.pointers) if (p.isDown && !this.joy) this.joy = { id: p.id, ox: p.x, oy: p.y, x: p.x, y: p.y }; }
 
@@ -237,7 +272,7 @@ export class RunScene extends Phaser.Scene {
     const w = this.wheelRow(o, m.cx, y, size, i => {
       if (this.ov.replace) { replaceCb(i); return; }
       if (this.swapSel < 0) { this.swapSel = i; G.audio.sfx('ui'); }
-      else { if (this.swapSel !== i) { run.swap(this.swapSel, i); G.audio.sfx('pick'); if (this.ovKind === 'shop' && this.ovData) this.checkpoint(this.ovData); } this.swapSel = -1; w.refresh(); shares(); }
+      else { if (this.swapSel !== i) { run.swap(this.swapSel, i); G.audio.sfx('pick'); if (this.ovKind === 'shop' && this.ovData) this.checkpoint(this.ovData); } this.swapSel = -1; w.refresh(); shares(); roles(); }
       draw();
     });
     w.c.add(sel);
@@ -247,6 +282,13 @@ export class RunScene extends Phaser.Scene {
       let top = 0; const v = lab.map((t, i) => { const q = run.wheel[i]; return q && RUNES[q.id].type === 'spell' && sh.total > 0 ? (sh.by[q.id] || 0) / cnt[q.id] : -1; }); for (const x of v) if (x > top) top = x;
       lab.forEach((t, i) => t.setText(v[i] < 0 ? '' : Math.round(v[i] * 100) + '%').setColor(v[i] > 0 && v[i] === top ? C.gold : C.dim)); };
     shares();
+    // above each slot: the rune's chair in the band, lit while it is the one holding it (dim: someone else has that chair)
+    const SHORT = { kit: 'DRUM', bass: 'BASS', comp: 'CHRD', lead: 'LEAD', color: 'COLR' }, role = w.slots.map(sl => txt(this, sl, 0, -size / 2 - 3, '', 7, C.dim, 0.5, 1));
+    const roles = () => { const T = this.bandTable(run.mixOf(run.wheel));
+      role.forEach((t, i) => { const q = run.wheel[i]; if (!q) { t.setText(''); return; } const R = RUNES[q.id]; if (R.type === 'mod') { t.setText('PERC').setColor(hexs(ELEM.mod.c)); return; }
+        if (R.fusion) { const mine = ['kit', 'bass', 'color'].filter(k => T.who[k] === q.id).concat(['comp', 'lead'].filter(k => T.who[k].includes(q.id))); t.setText(mine.map(k => SHORT[k]).join('+')).setColor(hexs(ELEM[R.elem].c)); return; }
+        const ch = RUNE_CHAIR[q.id]; if (!ch) { t.setText(''); return; } const k = ch[0], on = k === 'comp' || k === 'lead' ? T.who[k].includes(q.id) : T.who[k] === q.id; t.setText(SHORT[k]).setColor(on ? hexs(ELEM[R.elem].c) : '#5d5878'); }); };
+    roles();
     const draw = () => { sel.clear(); if (this.swapSel >= 0) { const x = (this.swapSel - (run.size - 1) / 2) * (size + 4); sel.lineStyle(2, 0xffffff, 1); sel.strokeRect(x - size / 2 - 2, -size / 2 - 2, size + 4, size + 4); } };
     this.ov.hint = txt(this, o, m.cx, y + size / 2 + 29, 'YOUR WHEEL: tap two slots to swap them' + (sh.total > 0 ? '.  % = damage ' + (sh.stage ? 'this stage' : 'this run') : ''), 9, C.dim);
     return w;
@@ -256,8 +298,8 @@ export class RunScene extends Phaser.Scene {
     let icon, name, tag, desc, col = 0x8a7fd0, tint;
     if (opt.kind === 'rune' || opt.kind === 'up') {
       const R = RUNES[opt.id]; icon = 'rune_' + opt.id; name = R.name; col = ELEM[R.elem].c;
-      if (opt.kind === 'rune') { tag = `NEW  ${ELEM[R.elem].name.toUpperCase()}${R.type === 'mod' ? '' : ' SPELL'}  -  ${GENRES[ELEM_GENRE[R.elem]].name.toUpperCase()}`; desc = R.desc; }
-      else { tag = `UPGRADE  LV ${opt.lvl} > ${opt.lvl + 1}${opt.lvl + 1 >= MAX_RUNE_LVL ? '  (MAX)' : ''}`; desc = R.up[opt.lvl - 1]; }
+      if (opt.kind === 'rune') { tag = `NEW  ${ELEM[R.elem].name.toUpperCase()}  -  ${this.chairLabel(opt.id)}`; desc = R.desc; }
+      else { tag = `UPGRADE  LV ${opt.lvl} > ${opt.lvl + 1}${opt.lvl + 1 >= MAX_RUNE_LVL ? '  (MAX)' : ''}  -  ${this.chairLabel(opt.id)}`; desc = R.up[opt.lvl - 1]; }
       const fp = fusionPartners(opt.id); if (fp.length && h >= 70) desc += '\nSignature fusion with ' + fp.map(id => RUNES[id].name).join(' or ') + ' (both MAX, side by side)';
     } else if (opt.kind === 'fuse') {
       const R = RUNES[opt.id]; icon = 'rune_' + opt.id; name = R.name; col = 0xffcd75; tag = `FUSION  ${RUNES[opt.a].name} + ${RUNES[opt.b].name}`; desc = R.desc + (R.duet ? '' : '\nMerges both runes into one and frees a slot.');
@@ -273,9 +315,22 @@ export class RunScene extends Phaser.Scene {
     const sm = h < 70;
     const tagT = txt(this, c, -w / 2 + 66, -h / 2 + (sm ? 2 : 8), tag, 9, hexs(col), 0, 0);
     const nameT = txt(this, c, -w / 2 + 66, -h / 2 + (sm ? 12 : 20), name, sm ? 14 : 16, C.text, 0, 0);
+    const musical = opt && (opt.kind === 'rune' || opt.kind === 'up' || opt.kind === 'fuse'), sy = musical ? this.mixStyle(opt) : null, note = musical ? this.bandNote(opt) : null, hearable = !!(note || sy) && !opt.sold && !!this.ov;
     txt(this, c, -w / 2 + 66, -h / 2 + (sm ? 29 : 41), desc, sm ? 8 : 10, C.dim, 0, 0, { wrap: w - 76 - (price ? 46 : 0), ls: 0 });
-    if (price) c.price = txt(this, c, w / 2 - 10, 0, String(price), 16, C.gold, 1, 0.5, { bold: true });
-    if (opt && (opt.kind === 'rune' || opt.kind === 'up' || opt.kind === 'fuse')) { const sy = this.mixStyle(opt); if (sy) txt(this, c, w / 2 - 8 - (price ? 46 : 0), -h / 2 + (sm ? 2 : 8), 'MIX > ' + sy.name.toUpperCase() + (sy.isNew ? '   NEW' : ''), 8, sy.isNew ? C.gold : C.cyan, 1, 0, { wrap: Math.max(60, w - 80 - (price ? 46 : 0) - Math.max(tagT.width, nameT.width)) }); }   // wrapped into the column right of the tag and the name
+    if (price) c.price = txt(this, c, w / 2 - 10, hearable ? -8 : 0, String(price), 16, C.gold, 1, 0.5, { bold: true });
+    if (musical) {
+      // right of the name: what the pick does to the band, and the style it would mix to (wrapped into that column)
+      const lines = []; if (note) lines.push(note); if (sy) lines.push('MIX > ' + sy.name.toUpperCase() + (sy.isNew ? '   NEW' : ''));
+      // (HEAR sits in the top right corner, or under the price: on a low card the lines stop short of it, on a tall one they start below it)
+      const side = (price ? 46 : 0) + (hearable && !price && sm ? 40 : 0);
+      if (lines.length) txt(this, c, w / 2 - 8 - side, -h / 2 + (sm ? 12 : hearable && !price ? 23 : 20), lines.join('\n'), 8, sy && sy.isNew ? C.gold : C.cyan, 1, 0, { wrap: Math.max(60, w - 80 - side - nameT.width), ls: 1 });
+      // HEAR: audition the band with this pick (only where the pick changes what plays)
+      if (hearable) {
+        const b = this.add.container(x + w / 2 - (price ? 27 : 22), price ? y + h / 2 - 11 : y - h / 2 + 12), bg = this.add.graphics(); o.add(b); box(bg, -17, -8, 34, 16, C.panel2, 0x73eff6); b.add(bg);
+        b.label = txt(this, b, 0, -1, 'HEAR', 8, C.cyan, 0.5, 0.5, { bold: true }); tap(this, b, 40, 24, () => { G.audio.sfx('ui'); this.hear(opt, b); }, { instant: true });
+        (this.ov.hear = this.ov.hear || []).push(b); c.hearBtn = b; b.setAlpha(0); this.tweens.add({ targets: b, alpha: 1, delay: 220, duration: 160 });
+      }
+    }
     c.ic = ic; c.gfx = g;
     tap(this, c, w, h, () => cb(opt, c));
     return c;
@@ -339,7 +394,10 @@ export class RunScene extends Phaser.Scene {
     const m = this.m, run = this.run, x = m.cx, s = run.s; let y = Math.max(70, m.UH / 2 - 230) + m.top;
     txt(this, o, x, y, 'PAUSED', 30, C.text, 0.5, 0.5, { bold: true, stroke: 6 }); y += 28;
     txt(this, o, x, y, `NOW PLAYING: ${G.audio.info()}  -  ${run.meter}  ${run.bpm()} BPM`, 9, C.cyan); y += 13;
-    { const dk = G.audio.decks(); if (dk) txt(this, o, x, y, `DRUMS ${dk.kit}  -  BASS ${dk.bass}  -  KEYS ${dk.comp.join(' + ')}  -  LEAD ${dk.lead}`.toUpperCase(), 8, C.dim); } y += 21;
+    { // the band: who holds each chair (a rune), or the session player's genre
+      const T = this.bandTable(run.mixOf(run.wheel)), nm = id => RUNES[id].name, gn = g => GENRES[g].name + ' session', many = k => (T.who[k].length ? T.who[k].map(nm).join(' + ') : gn(Object.keys(k === 'comp' ? T.lvl.comp : { [T.lead[0].g]: 1 })[0]));
+      const line = `DRUMS ${T.who.kit ? nm(T.who.kit) : gn(T.own.kit)}  -  BASS ${T.who.bass ? nm(T.who.bass) : gn(T.own.bass)}  -  CHORDS ${many('comp')}  -  LEAD ${many('lead')}  -  COLOUR ${T.who.color ? nm(T.who.color) : 'nobody'}${run.band && run.band.perc > 0 ? '  -  HAND DRUMS' : ''}`;
+      const lt = txt(this, o, x, y - 4, line.toUpperCase(), 8, C.dim, 0.5, 0, { wrap: 340, ls: 1 }); y += lt.displayHeight + 32; }   // (room for the chair labels over the slots)
     this.editWheel(o, y, () => {}); y += 60;
     const pas = Object.keys(run.passives).map(id => `${PASSIVES[id].name} ${run.passives[id]}`).join('   ') || 'No tomes yet';
     txt(this, o, x, y, pas, 9, C.green, 0.5, 0, { wrap: 330 }); y += 30;

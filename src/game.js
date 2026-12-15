@@ -1,7 +1,8 @@
 // HEXBEAT — run simulation. Pure logic: no DOM, no rendering. The renderer reads our arrays each frame.
 import { ENEMY_NAMES, GUESTS, AFFIXES, RUNES, PASSIVES, RELICS, RELIC_IDS, PACT_IDS, CHARS, META, ENEMIES, BIOMES, MUTATORS, ELEM, MAX_RUNE_LVL, fusionOf, fusionById, BIOME_BY_ID, FINALE, VENUES } from './data.js';
-import { genreMix, accentMul, accentLevels } from './music.js';
+import { genreMix, accentMul, accentLevels, chairsOf, RUNE_CHAIR, CHAIR_NAME, ELEM_GENRE } from './music.js';
 import { tempoOf } from './blend.js';
+import { GENRES } from './genres/index.js';
 
 const TAU = Math.PI * 2;
 const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
@@ -126,10 +127,10 @@ export class Run {
     if (this.meter && meter !== this.meter && this.toasts) this.toast(meter + (n >= 6 && this.meter.endsWith('/4') ? '  DOUBLE TIME!' : ' TIME'), 0x73eff6);
     this.meter = meter;
     // the band follows the wheel: each spell class brings its genre, weighted by rune level
-    const mx = this.mixOf(this.wheel); this.audio.setMix(mx.w, { first: mx.first });
+    const mx = this.mixOf(this.wheel); this.band = mx.chairs; this.audio.setMix(mx.w, { first: mx.first, chairs: mx.chairs });
     // ...and sets the pace: the genres' tempos, led by the strongest (blend.js tempoOf). The wheel glides there
     // beat by beat (fireStep), and spells hit lighter or heavier in proportion, so a genre is a feel, not a power.
-    this.tTarget = tempoOf(genreMix(mx.w)); if (!(this.gTempo > 0)) this.gTempo = this.tTarget;
+    this.tTarget = tempoOf(genreMix(mx.w), mx.chairs); if (!(this.gTempo > 0)) this.gTempo = this.tTarget;
     // the meter's accents: a spell on the downbeat hits harder, one on a weak beat a little softer (music.js)
     this.acc = accentMul(this.beats, n >= 6 ? 8 : 4);
     let mb = 0; for (let i = 0; i < Math.min(this.step || 0, n); i++) if (!this.wheel[i] || this.wheel[i].id !== 'grace') mb++;
@@ -138,14 +139,17 @@ export class Run {
   // Class weights of a wheel, for the band: a spell counts its level, a modifier 0.6 of it, and a fused rune 8
   // shared between the classes of its two parents and itself (so fusing two classes keeps both genres playing).
   // first = the class in slot 0: the downbeat rune calls the tune.
-  mixOf(wheel) {
-    const w = {}; let first = null;
-    for (let i = 0; i < this.size; i++) {
+  // What the wheel means to the band: w = each class's weight (its genre's share), first = the class in slot 0
+  // (it calls the tune), chairs = which spell holds which chair (music.js chairsOf: every spell is a musician; a
+  // fused rune keeps the chairs of both the spells it was made of).
+  mixOf(wheel, n = this.size) {
+    const w = {}, players = []; let first = null;
+    for (let i = 0; i < n; i++) {
       const r = wheel[i]; if (!r) continue; const d = RUNES[r.id]; if (i === 0) first = d.elem;
-      if (d.fusion) { const f = fusionById(r.id), els = [...new Set(f ? [RUNES[f.a].elem, RUNES[f.b].elem, d.elem] : [d.elem])]; for (const e of els) w[e] = (w[e] || 0) + 8 / els.length; }
-      else w[d.elem] = (w[d.elem] || 0) + (d.type === 'mod' ? r.lvl * 0.6 : r.lvl);
+      if (d.fusion) { const f = fusionById(r.id), els = [...new Set(f ? [RUNES[f.a].elem, RUNES[f.b].elem, d.elem] : [d.elem])]; for (const e of els) w[e] = (w[e] || 0) + 8 / els.length; players.push({ id: r.id, lvl: MAX_RUNE_LVL, slot: i, parts: f ? [f.a, f.b] : [] }); }
+      else { w[d.elem] = (w[d.elem] || 0) + (d.type === 'mod' ? r.lvl * 0.6 : r.lvl); players.push({ id: r.id, lvl: r.lvl, slot: i, mod: d.type === 'mod' }); }
     }
-    return { w, first };
+    return { w, first, chairs: chairsOf(players) };
   }
   // the mix a draft option would give, by the same rules as applyChoice. slot = the slot a new rune replaces on
   // a full wheel (undefined: the first free slot)
@@ -1383,8 +1387,10 @@ export class Run {
     // one fusion at a time (every pair of spells fuses now, so more would crowd everything else out): a signature
     // fusion first, else the ready pairs take turns level by level
     const fr = this.fusionReady(), out = fr.length ? [fr.find(f => !RUNES[f.id].duet) || fr[this.level % fr.length]] : [];
-    // an upgrade to something on your wheel is always on the table (unless everything there is already MAX)
-    { const ups = pool.filter(o => o.kind === 'up'); if (ups.length && out.length < s.choices) { const o = pick(ups); pool.splice(pool.indexOf(o), 1); out.push(o); } }
+    // Once the wheel has no empty slot, an upgrade to something on it is always on the table (unless everything
+    // there is already MAX). While a slot is still empty upgrades only turn up by chance, like everything else:
+    // a guaranteed one every level made it too easy to max a small wheel.
+    { const fullWheel = this.runeCount() >= this.size, ups = fullWheel ? pool.filter(o => o.kind === 'up') : []; if (ups.length && out.length < s.choices) { const o = pick(ups); pool.splice(pool.indexOf(o), 1); out.push(o); } }
     for (let k = out.length; k < s.choices && pool.length; k++) {
       let tot = 0; for (const o of pool) tot += o.w;
       let r = Math.random() * tot, idx = 0; for (; idx < pool.length - 1; idx++) { r -= pool[idx].w; if (r <= 0) break; }
@@ -1406,7 +1412,9 @@ export class Run {
       case 'rune': {
         let i = slot; if (i === undefined) { for (i = 0; i < this.size; i++) if (!this.wheel[i]) break; }
         if (i >= this.size) i = this.size - 1;
-        this.wheel[i] = { id: o.id, lvl: 1 }; break;
+        this.wheel[i] = { id: o.id, lvl: 1 };
+        { const d = RUNES[o.id], ch = RUNE_CHAIR[o.id]; if (ch && this.toasts) this.toast(d.name.toUpperCase() + ': ' + (GENRES[ELEM_GENRE[d.elem]].name + ' ' + CHAIR_NAME[ch[0]]).toUpperCase(), ELEM[d.elem].c); }   // every spell is a musician: say which one just joined
+        break;
       }
       // (a card names a rune, not a slot: the wheel can be rearranged while the cards are up)
       case 'up': { const at = this.wheel[o.slot], is = q => q && q.id === o.id && q.lvl < MAX_RUNE_LVL, w = is(at) && (o.lvl === undefined || at.lvl === o.lvl) ? at : this.wheel.find(q => is(q) && q.lvl === o.lvl) || this.wheel.find(is); if (w) w.lvl++; break; }

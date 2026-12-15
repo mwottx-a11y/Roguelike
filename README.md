@@ -34,8 +34,10 @@ that shop, with the same offers and roads.
 
 1. Survive each stage's timer while the wheel auto-casts. Kills drop XP, gold, and fill the DROP meter
    (double tempo for a few seconds).
-2. Level up: draft a rune, upgrade one, or take a stat tome. An upgrade to a rune already on your wheel
-   is always among the choices. Tap two wheel slots to swap them.
+2. Level up: draft a rune, upgrade one, or take a stat tome. Once every wheel slot is
+   filled, an upgrade to one of your runes is always among the choices (before that, upgrades turn up
+   by chance). Each rune card says which musician it is and what it would do to the band; HEAR plays
+   the song with that band before you choose. Tap two wheel slots to swap them.
 3. Elites drop relic chests. The stage ends with a boss locked in an arena with you. Every boss has one
    attack that is only its own, and turns to it at once when its health drops to half.
 4. Backstage shop, then pick where to go next: two biomes, each with its own twist (harder mutators
@@ -118,7 +120,10 @@ Slots come from the Extra Slot tome, the Bigger Wheel upgrade, and the character
   how much each stem matters to its genre is its bid. One kit and one bass, ever; hats and chords are
   layered at equal power; the tune is traded phrase by phrase; the smallest class adds its colour.
   Two classes that both hold a real share form one of 28 named hybrids (Folk Metal, Electro Swing,
-  Bossa Nova, Darksynth ...), each with its own signature device.
+  Bossa Nova, Darksynth ...), each with its own signature device. In a run the wheel's own band sits
+  over that auction (`chairs`, see "Every spell is a musician" below): a chair held by a spell goes to
+  that spell's genre and instrument whatever the shares say, and the auction only fills the empty
+  chairs with session players.
 - `src/mixer.js` is the DJ. New hats, chords and colours come in at once through a filter; a change of
   drummer or bassist waits for the next phrase, with a build bar and a crash on the landing; a new
   meter, a boss or a DROP is a hard cut. Energy follows the stage and your kill rate; the verse is the
@@ -141,12 +146,37 @@ Slots come from the Extra Slot tome, the Bigger Wheel upgrade, and the character
 
 **Your spells pick the band.** Arcane = baroque, Fire = metal, Frost = jazz, Volt = funk,
 Void = synthwave, Nature = celtic, Steel = chip rock, modifiers = latin. Runes are weighted by level;
-a fused rune counts for the classes of both parents.
+a fused rune counts for the classes of both parents. The class shares name the style (and its hybrid).
+
+**Every spell is a musician.** Each class is a five-piece band and each of its five spells is one
+player in it: a drummer, a bassist, a chord player, a soloist and a colour player, each with its own
+instruments (`RUNE_CHAIR` in `src/music.js`; Meteor is the metal drummer, Frost Wake the jazz bassist
+on upright, Chain Spark the funk soloist on brass or sax, Doom Hex the synthwave colour on glass
+keys...). A song picks one instrument from the spell's small pool and keeps it. So one new level-1
+spell changes a seat in the band at once, whatever the rest of the wheel is:
+
+- A chair your wheel holds is played by that spell's genre on that spell's instrument. Chairs nobody
+  holds are covered by a session player from your strongest class, who plays only the core of the part
+  and a little quieter; with no colour player there is no colour part at all. A wheel of one spell is that
+  one player over a plain session band, and the band fills in as you draft.
+- A hired player plays a simpler part at rune level 1 and 2 and the whole part from level 3.
+- Two spells for one chair: the higher level plays (level for level, whoever already has it, then the
+  earlier slot). The other sits out, except that a second drummer adds hats, two chord players share
+  the chords and soloists trade the tune phrase by phrase.
+- The drummer sets the feel (swing, shuffle, straight) and half of the tempo.
+- Modifiers are hand percussion: they add a latin percussion layer beside the drummer's hats.
+- A fused rune keeps both parents' chairs, at full level.
+
+The game shows all of this where the choice is made: a rune card names its chair ("METAL DRUMS") and
+what the pick would do ("JOINS ON BASS", "TAKES DRUMS FROM METEOR", "SITS OUT: METEOR HAS DRUMS"), the
+wheel editor labels each slot with its chair (lit when that rune holds it), the pause screen lists the
+line-up, and HEAR on a card plays the song on, un-muffled, with the band that pick would make. Menus,
+the record player and the tools have no wheel and use the class auction alone.
 
 **...and the tempo.** Each genre has its own pace (funk 123 BPM, synthwave 129, jazz 131, baroque 143,
 latin 149, celtic 154, chip rock 160, metal 164); the wheel runs at the seated classes' tempos weighted
-by share squared, so the strongest class leads and a strong second pulls it its way, and it glides
-there beat by beat. Spells hit lighter on a fast wheel and heavier on a slow one in the same proportion,
+by share squared, so the strongest class leads and a strong second pulls it its way; with a drummer on
+the wheel, half of the pace is the drummer's own. It glides there beat by beat. Spells hit lighter on a fast wheel and heavier on a slow one in the same proportion,
 so damage per second does not depend on the genre: it is a feel, not a power. Effects that keep running
 (orbiting blades, pets, a storm, a wake) hit on their own clock and keep their full damage, since a faster
 wheel only refreshes them more often. Heals and crowd control do come round more often on a fast wheel.
@@ -189,8 +219,8 @@ collection (menu, RUNES, SHOW STYLES), where found styles can be put on as menu 
 Adding `?soundcheck=1` to the URL makes every style playable there, in each meter.
 
 `node tools/musictest.mjs` runs the music checks (theory rules, the pack contract, the allocator, the
-mixer simulation, the song's form, keys and extra voices, the whole engine on a fake audio context, and
-a regression check for every defect found in review). `node tools/score.mjs --genre funk
+mixer simulation, the song's form, keys and extra voices, the hired band and the audition, the whole
+engine on a fake audio context, and a regression check for every defect found in review). `node tools/score.mjs --genre funk
 --parts kit,bass,lead --meter 4/4 --seed 7` prints the music as a text score.
 
 Progression: Echoes buy 20 permanent upgrade tracks (98 ranks), 9 characters, new runes;
