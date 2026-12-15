@@ -27,19 +27,23 @@ SINGLE=1 npx vite build   # one self-contained HTML file in dist-single/
 Controls: drag anywhere to move, DASH and DROP buttons on the right.
 Desktop: WASD / arrows, Space = dash, E = drop, Esc = pause.
 
+A run is saved at every shop. Close the game mid-run and the menu offers CONTINUE: it picks the run up at
+that shop, with the same offers and roads.
+
 ## How a run works
 
 1. Survive each stage's timer while the wheel auto-casts. Kills drop XP, gold, and fill the DROP meter
    (double tempo for a few seconds).
 2. Level up: draft a rune, upgrade one, or take a stat tome. An upgrade to a rune already on your wheel
    is always among the choices. Tap two wheel slots to swap them.
-3. Elites drop relic chests. The stage ends with a boss locked in an arena with you.
+3. Elites drop relic chests. The stage ends with a boss locked in an arena with you. Every boss has one
+   attack that is only its own, and turns to it at once when its health drops to half.
 4. Backstage shop, then pick where to go next: two biomes, each with its own twist (harder mutators
    pay better).
 5. Beat stage 5's Conductor to win — or keep going for an encore.
 
 Depth: 35 spells (five per class), 13 modifiers, a fusion for every pair of spells, elemental reactions (Shatter, Overload, Deep Freeze, Blight),
-neighbour resonance, 41 relics, 5 cursed pacts, 18 tomes.
+neighbour resonance, 43 relics, 5 cursed pacts, 18 tomes.
 
 Some of it changes how you play rather than how hard you hit: Mirror Decoy pulls the crowd off you,
 Ember Mines and Frost Wake reward kiting, Dynamo scales with distance run, Aegis forges shields,
@@ -147,6 +151,30 @@ so damage per second does not depend on the genre: it is a feel, not a power. Ef
 (orbiting blades, pets, a storm, a wake) hit on their own clock and keep their full damage, since a faster
 wheel only refreshes them more often. Heals and crowd control do come round more often on a fast wheel.
 
+**Playing in time.** The wheel is the band's clock, and the dash is yours. A dash that starts on the beat
+(within 85 ms of it, as you hear it: the audio path's delay is allowed for) is ON BEAT: it throws a small
+shockwave, gets 40% of its recharge back, adds to the DROP meter and builds GROOVE, a level per on-beat
+dash in a row, each worth 4% damage, up to four. A level fades after six seconds without another, and a
+hit halves it. Dashing off the beat costs nothing. The beat is drawn on the DASH button as a ring that
+closes on the rim and turns gold when it is time; EARLY, LATE or ON BEAT is called over your head. With
+up to five slots every wheel step is a beat; with six (6/8) the beat is the dotted one, slots 1 and 4.
+Two relics build on it: Backbeat (a far bigger shockwave) and Click Track (a wider window, longer groove).
+
+**Bosses.** Each boss has a move list (`seq` in `src/data.js`) built from nine shared moves and one
+signature (`sig`): King Gloop's Triple Bounce, the Mycomancer's Fairy Ring (stand inside the ring of caps,
+then leave before the middle bursts), Rimehorn's Ice Wake, the Cinder Engine's Crossfire, the Dune Wyrm's
+Sandshark (it dives and a mark hunts you from below), the Tide Mother's Riptide (rings of water with one
+opening that walks round: find the gap or dash through the wall), Thunderhead's Squall Line, Old Croak's
+Tongue Lash (a lash that lands drags you to him), the Librarian's Turn the Page (walls of pages with a
+gap), High Score's Checkerboard and the Conductor's Downstroke. The strokes of a signature land on wheel
+steps, so a boss attacks in time with the band. On stage one a boss knows its opening move and a gentler
+signature; on stage two, its first four moves.
+
+**Knowing your build.** Every point of damage is credited to what dealt it. On the level-up, shop and
+pause screens each spell on the wheel shows its share of the damage dealt this stage (the leader in
+gold); the pause screen adds burn, poison, reactions, relics and on-beat dashes; the end screen names the
+run's top three.
+
 **Accents.** The meter has strong and weak beats: the downbeat (a gold bar under the wheel), the other
 group heads (a short bar) and the rest. A spell on the downbeat hits about 12% harder, on a weak beat
 about 6% softer, and a full wheel averages exactly 1. Every skill answers the band in its own voice and
@@ -163,12 +191,13 @@ a regression check for every defect found in review). `node tools/score.mjs --ge
 --parts kit,bass,lead --meter 4/4 --seed 7` prints the music as a text score.
 
 Progression: Echoes buy 20 permanent upgrade tracks (98 ranks), 9 characters, new runes;
-30 feats; a fusion codex; Volume 0–12 difficulty ladder.
+32 feats; a fusion codex; Volume 0–12 difficulty ladder.
 
 ## Difficulty
 
 All the dials live in `TUNE` at the top of `src/game.js` (enemy health, damage, speed, their growth per
-stage, invulnerability time after a hit, armour curve, boss heal). Armour is a percentage with
+stage, invulnerability time after a hit, armour curve, boss heal, and the on-beat window, refund and
+groove). Armour is a percentage with
 diminishing returns: damage taken = damage x 10 / (10 + armour). Volume adds enemy health, damage and
 speed per step; winning at your highest Volume unlocks the next and selects it.
 
@@ -185,6 +214,7 @@ speed per step; winning at your highest Volume unlocks the next and selects it.
 | `src/blend.js`, `src/mixer.js` | who plays which stem; phrase-locked transitions and energy |
 | `src/synth.js`, `src/audio.js` | voices and drum kits; the mixing desk, clock and sound effects |
 | `src/ui/` | Phaser scenes (menu, run HUD, overlays) |
-| `tools/contenttest.mjs` | runs every rune, fusion, relic and tome through the sim |
+| `src/save.js` | the profile, and the run in progress (written at each shop) |
+| `tools/contenttest.mjs` | runs every rune, fusion, relic, tome, creature and boss signature through the sim; checks beat timing, damage shares and the checkpoint round trip |
 | `tools/pro.mjs` | competent-player bot used to tune difficulty: `node tools/pro.mjs <runs> <volume> <metaFraction>` |
 | `tools/sim.mjs` | headless balance bot: `node tools/sim.mjs <runs> <volume> <metaFraction> [all] [chars]` |
