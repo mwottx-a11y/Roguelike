@@ -63,6 +63,14 @@ attempt('a wave hits once, spares the gap and a dash', () => {
   if (go({ inv: 1 }) !== 0) throw new Error('hit through a dash');
   if (!inGap({ a: 3.1, h: 0.3 }, -3.1) || inGap({ a: 0, h: 0.3 }, 0.4) || inGap(null, 0)) throw new Error('inGap');
 });
+// ---- the end screen can say what ended the run
+attempt('cause of death is named', () => {
+  const die = f => { const run = new Run({ char: 'cantor' }); run.enemies.length = 0; run.stage.spawnAcc = -1e9; run.p.hp = 1; f(run); for (let i = 0; i < 90 && run.state !== 'dead'; i++) { run.stage.spawnAcc = -1e9; run.update(1 / 30); } if (run.state !== 'dead') throw new Error('survived'); return run.summary().killer; };
+  const a = die(run => { run.spawn('skel', run.p.x + 0.3, run.p.z); }); if (a !== 'SKELETON') throw new Error('contact: ' + a);
+  const b = die(run => { run.zones.push({ type: 'hazard', enemy: true, x: run.p.x, z: run.p.z, r: 2, t: 0, dur: 0.1, dmg: 50, by: 'LAVA VENTS' }); }); if (b !== 'LAVA VENTS') throw new Error('zone: ' + b);
+  const c = die(run => { const e = run.spawn('eye', run.p.x + 30, run.p.z); run.actor = e; run.ebullet(run.p.x + 0.5, run.p.z, Math.PI, 4, 50); run.actor = null; }); if (c !== 'WATCHER') throw new Error('bullet: ' + c);
+  const d = die(run => { run.startStage(2, 'calm', 'reef'); run.enemies.length = 0; run.spawnBoss(); const e = run.stage.boss; e.mode = 'tide'; e.x = run.p.x + 30; run.zones.push({ type: 'wave', enemy: true, x: run.p.x - 1, z: run.p.z, r: 0.2, v: 5, R: 6, t: 0, dur: 1.2, dmg: 500, by: e.name + "'S RIPTIDE" }); run.p.hp = 1; }); if (d !== "TIDE MOTHER'S RIPTIDE") throw new Error('boss: ' + d);
+});
 // ---- playing in time
 attempt('the pulse follows the wheel', () => {
   for (const slots of [3, 4, 5, 6]) { const run = new Run({ char: 'cantor' }); run.passives.slot = slots - 3; run.recalc(); run.enemies.length = 0; if (run.size !== slots) throw new Error('size'); let hits = 0, steps = 0, s0 = run.step;

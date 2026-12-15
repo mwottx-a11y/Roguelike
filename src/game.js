@@ -1,5 +1,5 @@
 // HEXBEAT — run simulation. Pure logic: no DOM, no rendering. The renderer reads our arrays each frame.
-import { GUESTS, AFFIXES, RUNES, PASSIVES, RELICS, RELIC_IDS, PACT_IDS, CHARS, META, ENEMIES, BIOMES, MUTATORS, ELEM, MAX_RUNE_LVL, fusionOf, fusionById, BIOME_BY_ID, FINALE, VENUES } from './data.js';
+import { ENEMY_NAMES, GUESTS, AFFIXES, RUNES, PASSIVES, RELICS, RELIC_IDS, PACT_IDS, CHARS, META, ENEMIES, BIOMES, MUTATORS, ELEM, MAX_RUNE_LVL, fusionOf, fusionById, BIOME_BY_ID, FINALE, VENUES } from './data.js';
 import { genreMix, accentMul, accentLevels } from './music.js';
 import { tempoOf } from './blend.js';
 
@@ -65,7 +65,7 @@ export class Run {
     this.pending = []; // queued choice screens: 'level' | 'relic'
     this.state = 'play';
     this.time = 0; this.beat = 0;
-    this.c = { cleared: 0, reactions: 0, maxCombo: 0, maxGold: 0, drops: 0, noHitStage: false, fullWheel: false, bossKills: 0, dmgTaken: 0, spots: 0, fusions: 0, pacts: 0, blocks: 0, dashes: 0, onBeat: 0, bestGroove: 0 };
+    this.c = { cleared: 0, reactions: 0, maxCombo: 0, maxGold: 0, drops: 0, noHitStage: false, fullWheel: false, bossKills: 0, dmgTaken: 0, spots: 0, fusions: 0, pacts: 0, blocks: 0, dashes: 0, onBeat: 0, bestGroove: 0, killer: '' };
     this.toasts = []; this.seenReact = {};
     this.wheelChanged();
     // the route: the ordinary biomes in a random order (a run never visits one twice before it has seen them all),
@@ -329,7 +329,7 @@ export class Run {
     }
     this.updateSummons(dt);
     this.updateOrbs(dt); this.updateTurrets(dt); this.updateShots(dt); this.updateZones(dt);
-    this.updateEnemies(dt); this.updateBullets(dt); this.updatePickups(dt);
+    this.updateEnemies(dt); this.actor = null; this.updateBullets(dt); this.updatePickups(dt);
 
     // stage director
     if (this.state === 'play') {
@@ -348,7 +348,7 @@ export class Run {
         const hz = st.biome.hazard;
         // (a biome can be the first stage of a run: there its hazard waits for the second half and comes one circle at a time)
         if (hz && !(st.n === 0 && st.t < st.dur * 0.5)) { st.hazT -= dt; if (st.hazT <= 0) { st.hazT = hz.every * rnd(0.8, 1.2) * (st.n === 0 ? 1.7 : st.n === 1 ? 1.25 : 1); if (!st.hazSeen) { st.hazSeen = 1; this.toast(hz.name + '!', st.biome.acc); }
-          for (let k = 0; k < (st.n === 0 ? 1 : st.n === 1 ? Math.max(1, hz.n - 1) : hz.n); k++) { const a = rnd(TAU), d = k ? rnd(1.5, 5) : rnd(0, 1.2); this.zones.push({ type: 'hazard', enemy: true, x: p.x + p.dx * (p.moving ? 1.2 : 0) + Math.cos(a) * d, z: p.z + p.dz * (p.moving ? 1.2 : 0) + Math.sin(a) * d, r: hz.r, t: 0, dur: 1.3 + 0.15 * k, dmg: 9 * this.eDmg }); } } }
+          for (let k = 0; k < (st.n === 0 ? 1 : st.n === 1 ? Math.max(1, hz.n - 1) : hz.n); k++) { const a = rnd(TAU), d = k ? rnd(1.5, 5) : rnd(0, 1.2); this.zones.push({ type: 'hazard', enemy: true, x: p.x + p.dx * (p.moving ? 1.2 : 0) + Math.cos(a) * d, z: p.z + p.dz * (p.moving ? 1.2 : 0) + Math.sin(a) * d, r: hz.r, t: 0, dur: 1.3 + 0.15 * k, dmg: 9 * this.eDmg, by: hz.name }); } } }
         st.spotT -= dt;
         if (st.spotT <= 0 && !this.spot && st.t < st.dur - 12) { st.spotT = rnd(20, 28); const a = rnd(TAU), d = rnd(7, 10); this.spot = { x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d, r: 2.3, q: 0, life: 20, kind: pick(['xp', 'xp', 'gold', 'heal', 'drop']) }; this.toast('SPOTLIGHT!', 0xffcd75); this.audio.sfx('chest'); }
         if (st.t >= st.dur) this.spawnBoss();
@@ -808,9 +808,11 @@ export class Run {
     this.toast('STAGE CLEAR', 0xffcd75);
   }
   heal(v) { const p = this.p; if (p.hp <= 0) return; p.hp = Math.min(this.s.maxHp, p.hp + v); }
-  hurt(dmg) {
+  // by: what dealt it (an enemy, a bullet or a marked zone), kept for the end screen
+  hurt(dmg, by) {
     const p = this.p, s = this.s;
     if (p.inv > 0 || this.state !== 'play') return;
+    this.lastBy = by || null;
     if (this.shield > 0) { // a shield eats the hit and bursts
       this.shield--; this.c.blocks++; p.inv = TUNE.iframes; this.fx.ring(p.x, p.z, 3, 0xffffff, 0.3); this.fx.shake(0.25); this.audio.sfx('crit'); this.fx.haptic(15);
       this.aoe(p.x, p.z, 3, 18 + this.level, 'steel', { kb: 6, noReact: true, src: '_relic' }, 0xd8e4f0); return;
@@ -822,8 +824,14 @@ export class Run {
     if (s.feedback) this.aoe(p.x, p.z, 3.2 * s.area, 30, 'steel', { kb: 6, src: '_relic' }, 0xff5ccd);
     if (p.hp <= 0) {
       if (this.revivesUsed < s.revives) { this.revivesUsed++; p.hp = Math.round(s.maxHp * 0.5); p.inv = 2.5; this.aoe(p.x, p.z, 7, 80, 'fire', { kb: 9 }, 0xffcd75); this.fx.flash(0xffcd75, 0.8); this.toast('REVIVED!', 0xffcd75); this.audio.sfx('levelup'); }
-      else { p.hp = 0; this.state = 'dead'; this.fx.shake(1); this.fx.burst(p.x, p.z, 0xff5ccd, 40, { spd: 7 }); this.audio.sfx('die'); }
+      else { p.hp = 0; this.state = 'dead'; this.c.killer = this.killerName(); this.fx.shake(1); this.fx.burst(p.x, p.z, 0xff5ccd, 40, { spd: 7 }); this.audio.sfx('die'); }
     }
+  }
+  killerName() {
+    const name = e => e.boss ? e.name : (e.elite ? 'ELITE ' : '') + (ENEMY_NAMES[e.kind] || String(e.kind || 'foe').toUpperCase());
+    let b = this.lastBy; if (!b) return '';
+    if (b.by !== undefined) { if (!b.by) return b.vx !== undefined ? 'A STRAY SHOT' : 'A BLAST'; b = b.by; }
+    return typeof b === 'string' ? b : b.k ? name(b) : '';
   }
   useDrop() {
     if (this.drop < 100 || this.dropT > 0 || this.state !== 'play') return;
@@ -949,16 +957,16 @@ export class Run {
           if (done && z.line) {                                             // a lane: a strip from x,z along its angle
             const L = z.line, ux = Math.cos(L.a), uz = Math.sin(L.a), rx = p.x - z.x, rz = p.z - z.z, along = rx * ux + rz * uz, off = Math.abs(rx * uz - rz * ux);
             const was = p.hp, on = along > -0.2 && along < L.len + 0.2 && off < L.w / 2 + 0.15;
-            if (on) this.hurt(z.dmg);
+            if (on) this.hurt(z.dmg, z);
             // (a lash that lands drags you most of the way to its owner)
             if (on && z.pull && !z.pull.dead && p.hp < was) { const b = z.pull, dx = b.x - p.x, dz = b.z - p.z, d = Math.hypot(dx, dz) || 1, m = Math.max(0, Math.min(4.5, d - 2.6)); p.x += dx / d * m; p.z += dz / d * m; }
             this.fx.beam(z.x, z.z, z.x + ux * L.len, z.z + uz * L.len, z.zap ? 0xffe14d : 0xff3050, L.w * 0.5, 0.2, 0.3); if (z.zap) this.audio.sfx('zap');
-          } else if (done) { if ((p.x - z.x) ** 2 + (p.z - z.z) ** 2 < z.r * z.r) this.hurt(z.dmg); this.fx.ring(z.x, z.z, z.r, 0xff3050, 0.25); this.fx.burst(z.x, z.z, 0xff3050, 10, { spd: 5 }); }
+          } else if (done) { if ((p.x - z.x) ** 2 + (p.z - z.z) ** 2 < z.r * z.r) this.hurt(z.dmg, z); this.fx.ring(z.x, z.z, z.r, 0xff3050, 0.25); this.fx.burst(z.x, z.z, 0xff3050, 10, { spd: 5 }); }
           break;
         case 'wave': {                                                      // a ring rolling outward: it hurts as it passes, unless you are in its gap or mid-dash
           z.r += z.v * dt;
           const dx = p.x - z.x, dz = p.z - z.z, d = Math.hypot(dx, dz);
-          if (!z.hitP && Math.abs(d - z.r) < 0.42 && p.inv <= 0 && !inGap(z.gap, Math.atan2(dz, dx))) { z.hitP = 1; this.hurt(z.dmg); }
+          if (!z.hitP && Math.abs(d - z.r) < 0.42 && p.inv <= 0 && !inGap(z.gap, Math.atan2(dz, dx))) { z.hitP = 1; this.hurt(z.dmg, z); }
           break;
         }
       }
@@ -970,10 +978,10 @@ export class Run {
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i]; if (!b) continue; b.x += b.vx * dt; b.z += b.vz * dt; b.life -= dt;
       if (b.life <= 0) { this.bullets.splice(i, 1); continue; }
-      if ((b.x - p.x) ** 2 + (b.z - p.z) ** 2 < 0.2) { if (p.inv <= 0) { this.hurt(b.dmg); this.bullets.splice(i, 1); } }
+      if ((b.x - p.x) ** 2 + (b.z - p.z) ** 2 < 0.2) { if (p.inv <= 0) { this.hurt(b.dmg, b); this.bullets.splice(i, 1); } }
     }
   }
-  ebullet(x, z, a, spd, dmg) { const st = this.stage; if (this.bullets.length < 260) this.bullets.push({ x, z, vx: Math.cos(a) * spd, vz: Math.sin(a) * spd, dmg: dmg * this.eDmg * (st.boss && st.boss.soft ? 0.75 : 1), life: 6 }); }
+  ebullet(x, z, a, spd, dmg) { const st = this.stage; if (this.bullets.length < 260) this.bullets.push({ x, z, vx: Math.cos(a) * spd, vz: Math.sin(a) * spd, dmg: dmg * this.eDmg * (st.boss && st.boss.soft ? 0.75 : 1), life: 6, by: this.actor || null }); }
   updatePickups(dt) {
     const p = this.p, s = this.s, mr = 2.3 * s.magnet;
     for (let i = this.pickups.length - 1; i >= 0; i--) {
@@ -1000,7 +1008,7 @@ export class Run {
   spawn(kind, x, z, o = {}) {
     const k = ENEMIES[kind], st = this.stage;
     const tm = 1 + 0.6 * Math.min(1, st.t / st.dur);
-    const e = { k, x, z, hp: k.hp * this.eHp * tm * (o.hp || 1), r: k.r * (o.size || 1), spd: Math.min(k.spd * this.eSpd, TUNE.spdCap) * rnd(0.92, 1.08), dmg: k.dmg * this.eDmg, t: rnd(10), flash: 0, kx: 0, kz: 0, burnT: 0, burn: 0, chillT: 0, shockT: 0, psn: 0, psnT: 0, hexT: 0, stun: 0, orbCd: 0, dotT: 0, cd: rnd(1, 3), mode: 0, mt: 0, y: 0, color: o.color || st.biome.tint, scale: (k.scale || 1) * (o.size || 1), elite: !!o.elite, spr: k.spr };
+    const e = { k, kind, x, z, hp: k.hp * this.eHp * tm * (o.hp || 1), r: k.r * (o.size || 1), spd: Math.min(k.spd * this.eSpd, TUNE.spdCap) * rnd(0.92, 1.08), dmg: k.dmg * this.eDmg, t: rnd(10), flash: 0, kx: 0, kz: 0, burnT: 0, burn: 0, chillT: 0, shockT: 0, psn: 0, psnT: 0, hexT: 0, stun: 0, orbCd: 0, dotT: 0, cd: rnd(1, 3), mode: 0, mt: 0, y: 0, color: o.color || st.biome.tint, scale: (k.scale || 1) * (o.size || 1), elite: !!o.elite, spr: k.spr };
     // a few ordinary foes come out as brutes or runts
     if (!o.elite && !o.plain && k.spd > 0 && (st.n > 0 || st.t > 30)) { const v = Math.random(); if (v < 0.06) { e.hp *= 2.3; e.scale *= 1.3; e.r *= 1.25; e.spd *= 0.85; e.dmg *= 1.25; e.xpMul = 3; e.color = 0xff9a9a; } else if (v < 0.12) { e.hp *= 0.5; e.scale *= 0.75; e.r *= 0.8; e.spd = Math.min(TUNE.spdCap, e.spd * 1.3); } }
     if (k.armor && !e.armor) e.armor = k.armor;                             // shelled and plated creatures take less
@@ -1052,10 +1060,11 @@ export class Run {
     if (ar && e.mode !== 'jump') { const ax = e.x - ar.x, az = e.z - ar.z, ad = Math.hypot(ax, az); if (ad > ar.r) { e.x = ar.x + ax / ad * ar.r; e.z = ar.z + az / ad * ar.r; if (e.mode === 'dash' || e.mode === 'rink') e.mt = 9; } }
     const enter = m => { e.mode = m; e.mt = 0; e.sub = 0; e.nt = 0; e.init = 0; e.under = false; e.y = 0; if (m === e.sigMove && !e.sigSeen) { e.sigSeen = 1; this.toast(st.biome.sigName, e.color); } };
     const next = () => { e.seqI = (e.seqI + 1) % e.seq.length; enter(e.seq[e.seqI]); };
-    const ring = (cnt, spd, off = 0) => { for (let k = 0; k < cnt; k++) this.ebullet(e.x, e.z, off + k / cnt * TAU, spd, 11); };
+    const who = () => e.mode === e.sigMove ? e.name + "'S " + st.biome.sigName : e.name;
+    const ring = (cnt, spd, off = 0) => { this.actor = e; for (let k = 0; k < cnt; k++) this.ebullet(e.x, e.z, off + k / cnt * TAU, spd, 11); };
     // marked ground: a circle, or a lane (a strip from x,z along angle a). `dur` is in real seconds.
-    const haz = (x, z, r, dur, k = 1) => { const q = { type: 'hazard', enemy: true, x, z, r, t: 0, dur, dmg: e.dmg * k }; this.zones.push(q); return q; };
-    const lane = (x, z, a, len, w, dur, k = 1, o) => this.zones.push({ type: 'hazard', enemy: true, x, z, r: 0, line: { a, len, w }, t: 0, dur, dmg: e.dmg * k, ...o });
+    const haz = (x, z, r, dur, k = 1) => { const q = { type: 'hazard', enemy: true, x, z, r, t: 0, dur, dmg: e.dmg * k, by: who() }; this.zones.push(q); return q; };
+    const lane = (x, z, a, len, w, dur, k = 1, o) => this.zones.push({ type: 'hazard', enemy: true, x, z, r: 0, line: { a, len, w }, t: 0, dur, dmg: e.dmg * k, by: who(), ...o });
     // The beats of a signature move: due at e.nt on its clock, then held (a third of a second at most) for the next
     // wheel step, so the boss strikes in time with the band.
     const pulse = () => e.mt >= e.nt && (this.beat === 1 || e.mt >= e.nt + 0.3 * K);
@@ -1166,7 +1175,7 @@ export class Run {
       case 'tide': {
         const N = e.few ? 2 : ph2 ? 4 : 3;
         if (!e.init) { e.init = 1; e.ga = Math.atan2(dz, dx); e.gd = Math.random() < 0.5 ? 1 : -1; }
-        if (e.sub < N && pulse()) { this.zones.push({ type: 'wave', enemy: true, x: e.x, z: e.z, r: 1.3, v: e.few ? 4.2 : 5, R: 13, gap: { a: e.ga + e.gd * e.sub * 0.85, h: e.few ? 0.95 : 0.62 }, t: 0, dur: (13 - 1.3) / (e.few ? 4.2 : 5), dmg: e.dmg * (e.few ? 0.6 : 1) }); this.fx.ring(e.x, e.z, 2, 0x4dffd8, 0.3); this.audio.sfx('wave'); e.sub++; e.nt = e.mt + (e.few ? 1.26 : 0.84) * K; }
+        if (e.sub < N && pulse()) { this.zones.push({ type: 'wave', enemy: true, x: e.x, z: e.z, r: 1.3, v: e.few ? 4.2 : 5, R: 13, gap: { a: e.ga + e.gd * e.sub * 0.85, h: e.few ? 0.95 : 0.62 }, by: who(), t: 0, dur: (13 - 1.3) / (e.few ? 4.2 : 5), dmg: e.dmg * (e.few ? 0.6 : 1) }); this.fx.ring(e.x, e.z, 2, 0x4dffd8, 0.3); this.audio.sfx('wave'); e.sub++; e.nt = e.mt + (e.few ? 1.26 : 0.84) * K; }
         if (e.sub >= N && e.mt > e.nt + 0.3) next();
         break;
       }
@@ -1218,20 +1227,21 @@ export class Run {
       // stroke throws a ring
       case 'baton': {
         const N = e.few ? 3 : ph2 ? 6 : 5;
-        if (e.sub < N && pulse()) { const a = lead(0.25); lane(e.x, e.z, a, 13, 1.3, 0.52 / K, 0.9); if (ph2) lane(e.x, e.z, a + Math.PI, 13, 1.3, 0.52 / K, 0.9); this.audio.sfx('eshoot'); e.sub++; e.nt = e.mt + 0.42; }
-        else if (e.sub === N && pulse()) { this.zones.push({ type: 'wave', enemy: true, x: e.x, z: e.z, r: 1.3, v: 5.4, R: 13, gap: { a: Math.atan2(dz, dx) + Math.PI, h: 0.7 }, t: 0, dur: (13 - 1.3) / 5.4, dmg: e.dmg }); this.audio.sfx('wave'); this.fx.shake(0.3); e.sub++; e.nt = e.mt + 0.5; }
+        if (e.sub < N && pulse()) { const a = lead(0.2); lane(e.x, e.z, a, 13, 1.3, 0.55 / K, 0.65); if (ph2) lane(e.x, e.z, a + Math.PI, 13, 1.3, 0.55 / K, 0.65); this.audio.sfx('eshoot'); e.sub++; e.nt = e.mt + 0.42; }
+        else if (e.sub === N && pulse()) { this.zones.push({ type: 'wave', enemy: true, x: e.x, z: e.z, r: 1.3, v: 5.4, R: 13, gap: { a: Math.atan2(dz, dx) + Math.PI, h: 0.7 }, by: who(), t: 0, dur: (13 - 1.3) / 5.4, dmg: e.dmg }); this.audio.sfx('wave'); this.fx.shake(0.3); e.sub++; e.nt = e.mt + 0.5; }
         if (e.sub > N && e.mt > e.nt) next();
         break;
       }
     }
     if (e.mode !== 'aim' && !keep) e.line = null;
-    if (e.y < 0.5 && !e.under && d < e.r + 0.35) this.hurt(e.dmg);
+    if (e.y < 0.5 && !e.under && d < e.r + 0.35) this.hurt(e.dmg, e);
   }
   updateEnemies(dt) {
     const p = this.p, es = this.enemies, st = this.stage, s = this.s;
     this.wardens = es.filter(e => e.k.aura && !e.dead);
     for (let i = 0; i < es.length; i++) {
       const e = es[i]; if (e.dead) continue;
+      this.actor = e;
       if (e.affix === 'regen' && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.025 * dt);
       if (e.affix === 'frenzied' && !e.fz && e.hp < e.maxHp * 0.5) { e.fz = 1; e.spd = Math.min(TUNE.spdCap * 1.15, e.spd * 1.6); e.dmg *= 1.3; this.fx.ring(e.x, e.z, 2, 0xff3050, 0.3); }
       e.t += dt; if (e.flash > 0) e.flash -= dt; if (e.orbCd > 0) e.orbCd -= dt;
@@ -1273,7 +1283,7 @@ export class Run {
         case 'lob': // mortar onto where you are standing
           if (d < 6) { mx = -mx * 0.5; mz = -mz * 0.5; } else if (d < 8.5) sp = 0;
           e.cd -= dt * st.shootMul;
-          if (e.cd <= 0 && d < 11) { e.cd = 3.6; this.zones.push({ type: 'hazard', enemy: true, x: p.x + p.dx * (p.moving ? 0.8 : 0), z: p.z + p.dz * (p.moving ? 0.8 : 0), r: 1.7, t: 0, dur: 1.15, dmg: e.dmg }); e.flash = 0.15; this.audio.sfx('eshoot'); }
+          if (e.cd <= 0 && d < 11) { e.cd = 3.6; this.zones.push({ type: 'hazard', enemy: true, x: p.x + p.dx * (p.moving ? 0.8 : 0), z: p.z + p.dz * (p.moving ? 0.8 : 0), r: 1.7, t: 0, dur: 1.15, dmg: e.dmg, by: e }); e.flash = 0.15; this.audio.sfx('eshoot'); }
           break;
         case 'snipe': // stops, paints a line, fires a fast shot down it
           if (e.sub) { sp = 0; e.sub -= dt; if (e.sub > 0.3) e.line.a = Math.atan2(dz, dx); if (e.sub <= 0) { e.sub = 0; this.ebullet(e.x, e.z, e.line.a, 14, 14); e.line = null; this.audio.sfx('eshoot'); e.flash = 0.15; } break; }
@@ -1312,12 +1322,12 @@ export class Run {
           else { e.mt -= dt; mx = e.cx; mz = e.cz; sp = 9.5; if (e.mt <= 0) { e.mode = 0; e.cd = 2.8; } }
           break;
         case 'bomb':
-          if (e.mode === 1) { e.mt -= dt; sp = 0; e.flash = 0.05; if (e.mt <= 0) { this.fx.ring(e.x, e.z, 2, 0xff3050, 0.3); this.fx.burst(e.x, e.z, 0xff7a3d, 16, { spd: 6 }); this.audio.sfx('boom'); if (d < 2.1) this.hurt(e.dmg); this.kill(e); continue; } }
+          if (e.mode === 1) { e.mt -= dt; sp = 0; e.flash = 0.05; if (e.mt <= 0) { this.fx.ring(e.x, e.z, 2, 0xff3050, 0.3); this.fx.burst(e.x, e.z, 0xff7a3d, 16, { spd: 6 }); this.audio.sfx('boom'); if (d < 2.1) this.hurt(e.dmg, e); this.kill(e); continue; } }
           else if (d < 1.4) { e.mode = 1; e.mt = 0.5; }
           break;
       }
       e.x += mx * sp * dt; e.z += mz * sp * dt;
-      if (d < e.r + 0.35 && e.mode !== 1 && !e.under) this.hurt(e.dmg);
+      if (d < e.r + 0.35 && e.mode !== 1 && !e.under) this.hurt(e.dmg, e);
     }
     // soft separation
     for (let i = 0; i < es.length; i++) {

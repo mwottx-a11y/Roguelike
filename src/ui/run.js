@@ -121,7 +121,7 @@ export class RunScene extends Phaser.Scene {
     h.time.setText(st.boss ? 'BOSS' : st.bossDone ? 'CLEAR' : fmtTime(Math.max(0, st.dur - st.t))); h.time.setColor(st.boss ? C.red : C.text);
     h.stage.setText(`STAGE ${st.n + 1}  ${st.biome.name}${run.volume ? '  VOL ' + run.volume : ''}`);
     h.combo.setText(run.combo >= 5 ? 'x' + run.combo : ''); if (run.combo >= 5) h.combo.setScale(1 + Math.min(0.5, run.comboT > 2.4 ? 0.25 : 0));
-    if (st.boss) { const b = st.boss, w = Math.min(300, m.UW - 40), x = m.cx - w / 2; box(g, x, 74 + top, w, 12, 0x2a1020, C.ink); g.fillStyle(0xff3050, 1); g.fillRect(x + 2, 76 + top, (w - 4) * Math.max(0, b.hp / b.maxHp), 8); h.boss.setText(b.name); } else h.boss.setText('');
+    if (st.boss) { const b = st.boss, w = Math.min(300, m.UW - 40), x = m.cx - w / 2; box(g, x, 74 + top, w, 12, 0x2a1020, C.ink); g.fillStyle(0xff3050, 1); g.fillRect(x + 2, 76 + top, (w - 4) * Math.max(0, b.hp / b.maxHp), 8); if (!b.raged) { g.fillStyle(0xffffff, 0.85); g.fillRect(x + w / 2 - 1, 74 + top, 2, 12); } h.boss.setText(b.name); } else h.boss.setText('');
     if (h.relicN !== run.relics.length || force) { h.relicN = run.relics.length; h.relics.removeAll(true); run.relics.forEach((id, i) => img(this, h.relics, 8 + (i % 8) * 17, 6 + Math.floor(i / 8) * 17, RELICS[id].icon, 2, 0xffcd75)); }
     // wheel strip
     const w = h.wheel; if (w.n !== run.size) { w.c.destroy(true); h.wheel = this.wheelRow(this.root, m.cx, h.wheelY, 32, null); return; }
@@ -138,6 +138,7 @@ export class RunScene extends Phaser.Scene {
       const G2 = h.dash.g, b = run.pulse(), q = Math.min(1, b.until / b.len), hot = Math.min(b.since, b.until) <= run.beatWindow(b.len);
       if (p.dashN > 0 && !s.noDash && run.state === 'play') { G2.lineStyle(hot ? 4 : 2, hot ? 0xffcd75 : 0xffffff, hot ? 1 : 0.2 + 0.5 * (1 - q)); G2.strokeCircle(0, 0, 33 + 15 * q); }
       for (let k = 0; k < TUNE.grooveMax; k++) { G2.fillStyle(k < run.groove ? 0xffcd75 : 0x4a4266, k < run.groove ? 1 : 0.7); G2.fillRect(-52, 13 - k * 10, 6, 8); }   // GROOVE, a level per on-beat dash in a row
+      if (!save.seenBeat && run.c.dashes >= 2 && run.state === 'play') { save.seenBeat = true; persist(); if (!run.c.onBeat) this.toastQ.push({ text: 'DASH AS THE RING TURNS GOLD', color: 0xffcd75 }); }
       const cl = run.call; if (cl && cl.id !== h.callId) { h.callId = cl.id; this.tweens.killTweensOf(h.call); h.call.setText(cl.text).setColor(hexs(cl.color)).setAlpha(1).setScale(1.35).setY(m.UH * 0.5 - 58); this.tweens.add({ targets: h.call, scale: 1, duration: 120, ease: 'Back.easeOut' }); this.tweens.add({ targets: h.call, alpha: 0, y: m.UH * 0.5 - 74, delay: 380, duration: 260 }); }
     }
     const dr = run.dropT > 0; circ(h.drop, dr ? run.dropT / s.dropDur : run.drop / 100, 0xff5ccd, run.drop >= 100 || dr, dr ? 'x2!' : 'DROP');
@@ -374,6 +375,7 @@ export class RunScene extends Phaser.Scene {
     let y = Math.max(60, m.UH / 2 - 250) + m.top;
     txt(this, o, x, y, won ? 'STANDING OVATION' : 'SILENCED', won ? 28 : 36, won ? C.gold : C.red, 0.5, 0.5, { bold: true, stroke: 6 }); y += 30;
     txt(this, o, x, y, `${run.char.name}  -  STAGE ${sm.stage}  ${run.stage.biome.name}`, 10, C.dim); y += 13;
+    if (!won && sm.killer) { txt(this, o, x, y, 'SILENCED BY ' + sm.killer, 9, C.red, 0.5, 0.5, { wrap: 336 }); y += 13; }
     if (this.setlist.length) txt(this, o, x, y, 'SETLIST: ' + this.setlist.map(id => this.styleName(id)).join(', ').toUpperCase(), 8, C.cyan, 0.5, 0.5, { wrap: 330 }); y += 13;
     { const sh = run.dmgShare(true), top = Object.keys(sh.by).sort((a, b) => sh.by[b] - sh.by[a]).slice(0, 3).filter(k => sh.by[k] >= 0.01);
       if (top.length) txt(this, o, x, y, 'TOP DAMAGE: ' + top.map(k => `${srcName(k)} ${Math.round(sh.by[k] * 100)}%`).join(',  ').toUpperCase(), 8, C.gold, 0.5, 0.5, { wrap: 336 }); } y += 13;

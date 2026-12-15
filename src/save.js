@@ -18,6 +18,7 @@ const fresh = () => ({
   stats: { kills: 0, runs: 0, wins: 0, bestStage: 0, bestLevel: 0, bestCombo: 0, time: 0, echoesTotal: 0 },
   opts: { sfx: true, music: true, shake: true, bloom: true, haptics: true },
   seenTutorial: false,
+  seenBeat: false,
 });
 
 export let save = fresh();

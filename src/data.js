@@ -237,6 +237,8 @@ export const META = [
 ];
 export const metaCost = (m, lvl) => Math.round(m.cost * Math.pow(m.g, lvl) / 5) * 5;
 
+// what a creature is called when it ends a run (the rest go by their key)
+export const ENEMY_NAMES = { skel: 'SKELETON', bigslime: 'BIG SLIME', necro: 'NECROMANCER', eye: 'WATCHER', bomb: 'BOMBER', bloom: 'SPORE BLOOM', shroom: 'SPITCAP', tome: 'CURSED TOME', imp: 'INK IMP', puffer: 'PUFFERFISH', jelly: 'JELLYFISH', worm: 'SAND WORM' };
 export const ENEMIES = {
   slime: { spr: 'slime', hp: 10, spd: 1.7, dmg: 9, r: 0.42, xp: 1, ai: 'chase' },
   bat: { spr: 'bat', hp: 6, spd: 3.3, dmg: 7, r: 0.34, xp: 1, ai: 'weave', fly: 0.5 },
