@@ -41,7 +41,7 @@ export class Mixer {
   reset(song, o = {}) {
     this.song = song; this.air = allocate(seats(this.mix, null), null, { first: this.first });
     this.N = song ? song.len : 16; this.cycle = 0; this.round = false;
-    this.idx = o.intro ? this.N - 3 : -1; this.intro = o.intro ? 2 : 0; this.bars = 0; this.pend = null; this.dwell = 0; this.enter = null;
+    this.idx = o.intro ? this.N - 3 : -1; this.intro = o.intro ? 2 : 0; this.inIntro = !!o.intro; this.bars = 0; this.pend = null; this.dwell = 0; this.enter = null;
     this.en = { E: 0.3, base: 0, level: 2, kills: -1, wait: 0 }; this.meter = ''; this.boss = false; this.dropOn = false; this.now = false;
     this.styleId = this.air.style.id; this.styleBars = 0; this.level = 2; this.onAir = null;
   }
@@ -54,8 +54,9 @@ export class Mixer {
     const bossIn = !!m.boss && !this.boss, dropIn = !!m.drop && !this.dropOn; this.boss = !!m.boss; this.dropOn = !!m.drop;
     const N = this.N, song = this.song;
     this.idx = (this.idx + 1) % N; this.bars++;
-    if (this.idx === 0) { if (this.round) this.cycle++; else this.round = true; }   // the song has come round (the first verse, after an intro or not, is round one)
-    if (cutMeter) this.idx = (Math.ceil(this.idx / 4) * 4 + (m.beat > 0 && !m.drop ? N - 1 : 0)) % N;   // a new meter starts a new phrase; entered mid-wheel, the rest of this turn is the pickup bar before it
+    const came = () => { if (this.round) this.cycle++; else this.round = true; };
+    if (this.idx === 0) came();                                            // the song has come round (the first verse, after an intro or not, is round one)
+    if (cutMeter) { const up = Math.ceil(this.idx / 4) * 4, pickup = m.beat > 0 && !m.drop; if (up >= N && this.idx > 0 && !pickup) came(); this.idx = (up + (pickup ? N - 1 : 0)) % N; }   // a new meter starts a new phrase; entered mid-wheel, the rest of this turn is the pickup bar before it
     if (dropIn && DROP_HOLD) this.idx = N - 4;                             // the drop is the refrain's last phrase: the hook, full band
     const bd = m.dur * (m.drop && DROP_HOLD ? 2 : 1), tier = tierOf(bd), prev = this.air, fx = {};
     const want = allocate(seats(this.mix, prev), prev, { first: this.first });
@@ -110,7 +111,7 @@ export class Mixer {
     //   the boss's melody: whenever the boss is up, over everything.
     const L2 = level >= 2 || m.drop, has = { harm: part === 'R' && L2, counter: L2 && (part !== 'V' || this.cycle > 0 || level >= 3), pad: (L2 && part !== 'V') || level >= 3, menace: this.boss };
     layers = layers.filter(l => has[l.part] === undefined || has[l.part]);
-    let intro = 0;
+    let intro = 0; this.inIntro = this.intro > 0;
     if (this.intro > 0) {                                                  // intro: rhythm section, then chords, then the tune
       intro = this.intro--; layers = layers.filter(l => l.part === 'kit' || l.part === 'tops' || l.part === 'bass' || (intro === 1 && l.part === 'comp') || l.part === 'menace');
       if (intro === 1) { entering = layers.filter(l => l.part === 'comp').map(l => l.g + ':comp'); enterBar = 1; }
@@ -125,7 +126,7 @@ export class Mixer {
   decks() {
     const a = this.air, N = g => GENRES[g].name;
     return { kit: N(a.own.kit), bass: N(a.own.bass), comp: Object.keys(a.lvl.comp).map(N), tops: Object.keys(a.lvl.tops).map(N), color: N(a.own.color),
-      lead: N(a.lead[this.song ? this.song.leadSlot(Math.max(0, this.idx) >> 2) : Math.max(0, this.idx) >> 2 & 3].g), part: this.song ? this.song.partOf(Math.max(0, this.idx)) : 'R', style: a.style, styleBars: this.styleBars, phrase: Math.max(0, this.idx) & 3, level: this.level,
+      lead: N(a.lead[this.song ? this.song.leadSlot(Math.max(0, this.idx) >> 2) : Math.max(0, this.idx) >> 2 & 3].g), part: this.inIntro ? null : this.song ? this.song.partOf(Math.max(0, this.idx)) : 'R', style: a.style, styleBars: this.styleBars, phrase: Math.max(0, this.idx) & 3, level: this.level,
       pending: this.pend ? (this.pend.kit ? 'DRUMS > ' + N(this.pend.kit) : 'BASS > ' + N(this.pend.bass)) : null };
   }
 }

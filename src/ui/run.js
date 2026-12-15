@@ -17,10 +17,12 @@ export class RunScene extends Phaser.Scene {
   create() {
     G.world.reset();
     // CONTINUE on the menu: the run picks up at the shop it was last saved at (see checkpoint)
-    const sv = G.resume ? loadRun() : null, back = !!sv && Run.valid(sv.run); G.resume = false;
-    this.run = new Run({ char: back ? sv.run.char : save.char, volume: back ? sv.run.volume : save.volume, metaLevels: save.meta, unlocked: save.runes, fx: G.world.fx, audio: G.audio, skin: save.skin, beatBias: save.beatBias });
-    this.shopData = null;
-    if (back) { this.run.restore(sv.run); this.shopData = this.thawShop(sv.shop); } else clearRun();
+    const sv = G.resume ? loadRun() : null; G.resume = false;
+    let back = !!sv && Run.valid(sv.run) && save.chars.includes(sv.run.char);
+    const mk = b => new Run({ char: b ? sv.run.char : save.char, volume: b ? Math.min(sv.run.volume, save.maxVolume) : save.volume, metaLevels: save.meta, unlocked: save.runes, fx: G.world.fx, audio: G.audio, skin: save.skin, beatBias: save.beatBias });
+    this.run = mk(back); this.shopData = null;
+    if (back) { try { this.run.restore(sv.run); this.shopData = this.thawShop(sv.shop); } catch (e) { back = false; G.world.reset(); this.run = mk(false); } }
+    if (!back) clearRun();
     this.ov = null; this.ovKind = null; this.paused = false; this.joy = null; this.deadT = 0; this.banked = null; this.swapSel = -1; this.toastQ = []; this.toastT = 0; this.setlist = []; this.styleFlash = null; this._dk = null; this._dkT = 0; this._quit = false; this._sfxed = false; this.root = null; this.ovRoot = null;
     this.keys = this.input.keyboard ? this.input.keyboard.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,SHIFT,E,ESC,P') : null;
     this.jg = this.add.graphics().setDepth(5);

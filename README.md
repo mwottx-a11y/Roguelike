@@ -153,8 +153,9 @@ wheel only refreshes them more often. Heals and crowd control do come round more
 
 **Playing in time.** The wheel is the band's clock, and the dash is yours. A dash that starts on the beat
 (within 85 ms of it, as you hear it: the audio path's delay is allowed for, and because devices
-under-report that delay the game also learns, dash by dash, how late your near-beat dashes land and moves
-the window to meet them) is ON BEAT: it throws a small
+under-report that delay the game also learns how late your near-beat dashes land and moves the window
+to meet them, but only while those dashes agree with each other: dodges thrown at any moment teach it
+nothing) is ON BEAT: it throws a small
 shockwave, gets 40% of its recharge back, adds to the DROP meter and builds GROOVE, a level per on-beat
 dash in a row, each worth 4% damage, up to four. A level fades after six seconds without another, and a
 hit halves it. Dashing off the beat costs nothing. The beat is drawn on the DASH button as a ring that

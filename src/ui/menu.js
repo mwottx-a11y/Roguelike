@@ -21,7 +21,7 @@ export class MenuScene extends Phaser.Scene {
   }
   // the title tune is composed for the selected character's starting runes
   charSong() { const mix = {}; for (const id of CHARS[this.charIdx].start) { const e = RUNES[id].elem; mix[e] = (mix[e] || 0) + 1; } G.audio.setMix(mix, { now: true }); G.audio.newSong(); this.playing = null; this.mb = 0; this.mB = 4; this.mU = 4; }
-  go(view) { this.view = view; this.sel = 0; this.confirm = false; this.build(); }
+  go(view) { this.view = view; this.sel = 0; this.confirm = false; this._newSure = false; this.build(); }
   update(t, dms) {
     if (G.hidden) return;
     const c = CHARS[this.charIdx];
@@ -76,13 +76,13 @@ export class MenuScene extends Phaser.Scene {
     btn(this, r, x - 80, vy, 30, 26, '-', () => { save.volume = Math.max(0, save.volume - 1); persist(); this.build(); }, { size: 16 }).setDisabled(save.volume <= 0);
     btn(this, r, x + 80, vy, 30, 26, '+', () => { save.volume = Math.min(save.maxVolume, save.volume + 1); persist(); this.build(); }, { size: 16 }).setDisabled(save.volume >= save.maxVolume);
     // play / unlock
-    const sv = loadRun(), kept = sv && Run.valid(sv.run) ? sv.run : null;
-    if (kept) {
+    const sv = loadRun(), kept = sv && Run.valid(sv.run) && save.chars.includes(sv.run.char) ? sv.run : null;
+    if (kept && owned) {
       // a run was left at a shop: pick it up, or (two taps) give it up for a new one
       const b = btn(this, r, x - 40, by - 116, 150, 52, 'CONTINUE', () => { G.resume = true; G.audio.unlock(); this.scene.start('run'); }, { size: 20, fill: 0x7a1f6a, border: 0xff5ccd, sfx: 'pick' });
       b.label.y = -9; txt(this, b, 0, 12, `${(CHARS.find(c => c.id === kept.char) || ch).name}  STAGE ${kept.n + 2}  LV ${kept.level}`, 9, C.gold);
       this.tweens.add({ targets: b, scale: 1.04, duration: 375, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-      const nb = btn(this, r, x + 78, by - 116, 70, 52, this._newSure ? 'SURE?' : 'NEW\nRUN', () => { if (this._newSure) { this._newSure = false; clearRun(); if (owned) { save.char = ch.id; persist(); G.audio.unlock(); this.scene.start('run'); } else this.build(); } else { this._newSure = true; this.build(); } }, { size: 12, color: this._newSure ? C.red : C.text });
+      const nb = btn(this, r, x + 78, by - 116, 70, 52, this._newSure ? 'SURE?' : 'NEW\nRUN', () => { if (this._newSure) { this._newSure = false; clearRun(); save.char = ch.id; persist(); G.audio.unlock(); this.scene.start('run'); } else { this._newSure = true; this.build(); } }, { size: 12, color: this._newSure ? C.red : C.text });
       nb.label.setAlign('center');
     } else if (owned) {
       const b = btn(this, r, x, by - 116, 220, 52, 'PLAY', () => { save.char = ch.id; persist(); G.audio.unlock(); this.scene.start('run'); }, { size: 28, fill: 0x7a1f6a, border: 0xff5ccd, sfx: 'pick' });
@@ -96,7 +96,7 @@ export class MenuScene extends Phaser.Scene {
     // affordable upgrade hint
     if (META.some(u => metaLvl(u.id) < u.max && metaCost(u, metaLvl(u.id)) <= save.echoes)) { const dot = txt(this, r, x - 140 + 26, by - 52, '!', 14, C.gold, 0.5, 0.5, { bold: true }); this.tweens.add({ targets: dot, y: by - 56, duration: 300, yoyo: true, repeat: -1 }); }
   }
-  pickChar() { this.charSong(); const c = CHARS[this.charIdx]; if (save.chars.includes(c.id)) { save.char = c.id; persist(); } this.build(); }
+  pickChar() { this._newSure = false; this.charSong(); const c = CHARS[this.charIdx]; if (save.chars.includes(c.id)) { save.char = c.id; persist(); } this.build(); }
 
   // generic grid + detail layout
   grid(title, items, detail, pad = 0) {

@@ -188,8 +188,15 @@ export class Run {
     while (!is(j) && g++ < n) { if (acc[j] >= 0) fwd++; j = (j + 1) % n; }
     let since = (this.stepLen() - this.stepT) / rate + back * sl - lag, until = this.stepT / rate + fwd * sl + lag;
     const len = Math.max(0.05, since + until);
-    if (since < 0) { until = -since; since = len - until; } else if (until > len) { since = until - len; until = len - since; }
+    since = ((since % len) + len) % len; until = len - since;           // (the delay can be longer than a pulse: six slots in a DROP on wireless headphones)
     return { since, until, len };
+  }
+  // The grid learns only from a player who is aiming at the beat. Dashes thrown to dodge land anywhere around it
+  // (spread about 90 ms); dashes aimed at it cluster. So it keeps a running mean and spread of the near-beat
+  // offsets and shifts only while the spread is tight (under 55 ms), a tenth of the offset at a time.
+  learnBeat(off) {
+    const a = 0.2; this.bm = (this.bm || 0) * (1 - a) + off * a; this.bv = (this.bv === undefined ? 0.0085 : this.bv) * (1 - a) + off * off * a;
+    if (this.bv - this.bm * this.bm < 0.055 * 0.055) this.bias = clamp(this.bias + 0.1 * off, -0.06, 0.2);
   }
   beatWindow(len) { return Math.min(TUNE.beatWin * (this.s.click ? 1.5 : 1), len * 0.3); }
   // seconds off the nearest pulse (negative: early)
@@ -229,18 +236,20 @@ export class Run {
   }
   startStage(n, mutId, biomeId) {
     const biome = (n !== 4 && BIOME_BY_ID[biomeId]) || this.biomeFor(n);
-    if (!biome.final) { this.visited.push(biome.id); if (VENUES.every(b => this.visited.includes(b.id))) this.visited = [biome.id]; }
+    // (visited = this tour of the venues. The last one left is offered beside one from the next tour; taking that, or finishing the tour, starts it again.)
+    if (!biome.final) { if (this.visited.includes(biome.id)) this.visited = [biome.id]; else { this.visited.push(biome.id); if (VENUES.every(b => this.visited.includes(b.id))) this.visited = [biome.id]; } }
     const st = { n, biome, hazT: biome.hazard ? biome.hazard.every + 4 : 0, t: 0, dur: 60 + 5 * Math.min(n, 4), spawnAcc: 0, spawnMul: 1, goldMul: 1, xpMul: 1, spdMul: 1, hpMul: 1, dmgMul: 1, shootMul: 1, elites: 1, elitesDone: 0, boss: null, bossDone: false, clearT: 0, hit: false, eventT: 14, spotT: 10, mut: MUTATORS.find(m => m.id === mutId) || MUTATORS[0] };
     st.mut.f(st);
     { const have = new Set(biome.roster.map(r => r[0])), pool = GUESTS.filter(k => !have.has(k)), guests = [];
       for (let k = 0; k < Math.min(2, n) && pool.length; k++) guests.push([pool.splice((Math.random() * pool.length) | 0, 1)[0], rnd(0.3, 0.7)]);
       // a biome can be any stage of the run, so its heavier creatures hold back on the first two stages
-      const late = k => { const xp = ENEMIES[k].xp; return (xp >= 5 ? 0.25 : xp >= 3 ? 0.12 : 0) * Math.max(0, 2 - n); };
+      // (held back is not left out: they arrive by nine tenths of the stage. Only the heaviest stay away, and only from the very first stage of a run.)
+      const late = k => { const xp = ENEMIES[k].xp; return (xp >= 5 ? 0.25 : xp >= 3 ? 0.12 : 0) * Math.max(0, 2 - n); }, cap = (k, v) => v > 0.9 && !(n === 0 && ENEMIES[k].xp >= 5) ? 0.9 : v;
       // (the first entry is the biome's staple: always there. On the first stage of a run the staple is the biome's
       // lightest creature and has the floor to itself for a while: everything else arrives later than it would.)
       const base = n === 0 && biome.staple ? [[biome.staple, 0], ...biome.roster.filter(r => r[0] !== biome.staple)] : biome.roster;
-      const slow = n === 0 && !biome.opener;                                // (the Neon Crypt's roster was written as an opening stage: it stays as it is)
-      st.roster = [...base, ...guests].map((r, i) => [r[0], i ? (slow ? 0.25 + 0.75 * r[1] : r[1]) + late(r[0]) : 0]); st.guests = guests.map(g => g[0]); }
+      const slow = n === 0 && !biome.opener;                                // (the Neon Crypt's roster was written as an opening stage: its timings are not stretched)
+      st.roster = [...base, ...guests].map((r, i) => [r[0], i ? cap(r[0], (slow ? 0.25 + 0.75 * r[1] : r[1]) + late(r[0])) : 0]); st.guests = guests.map(g => g[0]); }
     this.stage = st; this.dmgNow = {};
     const v = this.volume;
     const late = n >= 3 ? 1.6 * Math.pow(1.3, n - 3) : 1; // the wheel hits double time around stage 4; foes toughen to match
@@ -261,7 +270,8 @@ export class Run {
   nextStageOptions() {
     const pool = MUTATORS.filter(m => m.id !== 'calm');
     const a = pick(pool), muts = Math.random() < 0.5 ? [MUTATORS[0], a] : [a, pick(pool.filter(m => m !== a))];
-    const n = this.stage.n + 1, left = this.route.filter(id => !this.visited.includes(id)), two = left.length >= 2 ? left : this.route.filter(id => id !== this.stage.biome.id);
+    const n = this.stage.n + 1, cur = this.stage.biome.id, left = this.route.filter(id => !this.visited.includes(id) && id !== cur), two = left.slice(0, 2);
+    while (two.length < 2) two.push(pick(this.route.filter(id => id !== cur && !two.includes(id))));
     return muts.map((m, i) => ({ ...m, biome: n === 4 ? FINALE : BIOME_BY_ID[two[i % two.length]] }));
   }
 
@@ -281,7 +291,7 @@ export class Run {
     p.moving = il > 0.1;
     if (p.moving) { const l = Math.hypot(ix, iz); p.dx = ix / l; p.dz = iz / l; if (Math.abs(ix) > 0.05) p.fx = ix > 0 ? 1 : -1; }
     if (p.dashN < s.dashes) { p.dashCd -= dt; if (p.dashCd <= 0) { p.dashN++; p.dashCd = this.dashMax(); } }
-    if (inp.dash) { inp.dash = false; if (p.dashN > 0 && p.dashT <= 0 && !s.noDash) { const bo = this.beatOff(); this.c.dashes++; if (Math.abs(bo.off) < Math.min(0.16, bo.len * 0.4) && this.dropT <= 0) this.bias = clamp(this.bias + 0.06 * bo.off, -0.06, 0.2); if (p.dashN === s.dashes) p.dashCd = this.dashMax(); this.diveHit = s.dive ? new Set() : null; if (s.rubato) this.stepT = 0; p.dashN--; p.dashT = 0.2; p.inv = Math.max(p.inv, 0.38); this.audio.sfx('dash'); this.fx.burst(p.x, p.z, 0xffffff, 8, { up: 0.5 }); if (s.dashWave) this.aoe(p.x, p.z, 3 * s.area, 14, 'steel', { kb: 6, src: '_relic' }, 0xd8e4f0);
+    if (inp.dash) { inp.dash = false; if (p.dashN > 0 && p.dashT <= 0 && !s.noDash) { const bo = this.state === 'play' ? this.beatOff() : { off: 9, win: 0, len: 1 }; if (this.state === 'play') this.c.dashes++; if (Math.abs(bo.off) < Math.min(0.16, bo.len * 0.4) && this.dropT <= 0) this.learnBeat(bo.off); if (p.dashN === s.dashes) p.dashCd = this.dashMax(); this.diveHit = s.dive ? new Set() : null; if (s.rubato) this.stepT = 0; p.dashN--; p.dashT = 0.2; p.inv = Math.max(p.inv, 0.38); this.audio.sfx('dash'); this.fx.burst(p.x, p.z, 0xffffff, 8, { up: 0.5 }); if (s.dashWave) this.aoe(p.x, p.z, 3 * s.area, 14, 'steel', { kb: 6, src: '_relic' }, 0xd8e4f0);
       if (Math.abs(bo.off) <= bo.win) this.inPocket(); else if (Math.abs(bo.off) <= bo.win * 2.2) this.call = { text: bo.off < 0 ? 'EARLY' : 'LATE', color: 0x9a94b8, id: this.c.dashes }; } }
     if (inp.drop) { inp.drop = false; this.useDrop(); }
     const px0 = p.x, pz0 = p.z;
@@ -459,7 +469,7 @@ export class Run {
     d.area = c.area * (1 + 0.35 * n('frost'));
     if (n('volt')) { d.crit = c.crit || Math.random() < 0.3 * n('volt'); d.critBonus = (c.critBonus || 0) + 0.4 * n('volt'); }
     d.dur = (c.dur || 1) * (1 + 0.5 * n('nature'));
-    if (n('steel')) { const k = n('steel'); this.aegisMax = Math.max(this.aegisMax, k); if (this.time - (this.aegisAt || -99) >= 14 / k && this.shield < Math.max(this.aegisMax, k)) { this.aegisAt = this.time; this.shield++; this.fx.ring(this.p.x, this.p.z, 1.6, 0xffffff, 0.3); } }
+    if (n('steel')) { const k = n('steel'); this.aegisMax = Math.max(this.aegisMax, k); if (this.time - (this.bulwarkAt || -99) >= 14 / k && this.shield < Math.max(this.aegisMax, k)) { this.bulwarkAt = this.time; this.shield++; this.fx.ring(this.p.x, this.p.z, 1.6, 0xffffff, 0.3); } }
     // Echo (void): both repeat at 35% power. A spell that keeps one effect running (blades, a hound, a wake) would
     // only overwrite it with a weaker one, so it takes the 35% as extra damage instead.
     const k = 0.35 * n('void'), held = id => ECHO_HELD.has(id);
@@ -604,7 +614,7 @@ export class Run {
       }
       case 'hex': {
         const ts = this.nearestN(3 + (lv >= 2) + (lv >= 3 ? 2 : 0) + s.multi, 10);
-        for (const e of ts) { e.hexT = 4.5; e.hexMul = lv >= 5 ? 1.6 : 1.4; e.hexDmg = 16 * L * c.dmg; e.hexSrc = o.src; e.hexR = (lv >= 4 ? 2.3 : 1.6) * A; this.hit(e, 5 * L * c.dmg, 'void', o); this.fx.burst(e.x, e.z, col, 4, { up: 1.2 }); }
+        for (const e of ts) { const on = e.hexT > 0, hd = 16 * L * c.dmg, hm = lv >= 5 ? 1.6 : 1.4, hr = (lv >= 4 ? 2.3 : 1.6) * A; if (!on || hd >= e.hexDmg) { e.hexDmg = hd; e.hexSrc = o.src; } e.hexMul = on ? Math.max(e.hexMul, hm) : hm; e.hexR = on ? Math.max(e.hexR, hr) : hr; e.hexT = 4.5; this.hit(e, 5 * L * c.dmg, 'void', o); this.fx.burst(e.x, e.z, col, 4, { up: 1.2 }); }
         break;
       }
       case 'chakram': {
@@ -946,7 +956,7 @@ export class Run {
           z.tick -= dt;
           if (z.follow) { z.x = p.x; z.z = p.z; }
           if (z.type === 'rift') for (const e of this.enemies) { if (e.dead || e.boss) continue; const dx = z.x - e.x, dz = z.z - e.z, d = Math.hypot(dx, dz); if (d < z.r * 1.5 && d > 0.2) { const f = 5.5 * dt / (e.k.scale || 1); e.x += dx / d * f; e.z += dz / d * f; } }
-          if (z.tick <= 0) { z.tick = z.type === 'rift' ? 0.25 : 0.4; for (const e of this.enemies) if (!e.dead && (e.x - z.x) ** 2 + (e.z - z.z) ** 2 < (z.r + e.r) ** 2) { if (z.hexAll) { e.hexT = 2; e.hexMul = 1.5; e.hexDmg = z.hexAll; e.hexR = 1.8; e.hexSrc = z.o && z.o.src; } this.hit(e, z.dmg, z.elem, { ...z.o, crit: false }); } }
+          if (z.tick <= 0) { z.tick = z.type === 'rift' ? 0.25 : 0.4; for (const e of this.enemies) if (!e.dead && (e.x - z.x) ** 2 + (e.z - z.z) ** 2 < (z.r + e.r) ** 2) { if (z.hexAll) { const on = e.hexT > 0; if (!on || z.hexAll >= e.hexDmg) { e.hexDmg = z.hexAll; e.hexSrc = z.o && z.o.src; } e.hexMul = on ? Math.max(e.hexMul, 1.5) : 1.5; e.hexR = on ? Math.max(e.hexR, 1.8) : 1.8; e.hexT = on ? Math.max(e.hexT, 2) : 2; } this.hit(e, z.dmg, z.elem, { ...z.o, crit: false }); } }
           if (done && z.implode) this.aoe(z.x, z.z, z.r, z.dmg * (z.implodeMul || 6), 'void', z.o);
           break;
         case 'meteor':
@@ -969,7 +979,8 @@ export class Run {
         case 'wave': {                                                      // a ring rolling outward: it hurts as it passes, unless you are in its gap or mid-dash
           z.r += z.v * dt;
           const dx = p.x - z.x, dz = p.z - z.z, d = Math.hypot(dx, dz);
-          if (!z.hitP && Math.abs(d - z.r) < 0.42 && p.inv <= 0 && !inGap(z.gap, Math.atan2(dz, dx))) { z.hitP = 1; this.hurt(z.dmg, z); }
+          const g = d - z.r, over = Math.abs(g) < 0.25 || (z.pg !== undefined && (z.pg > 0) !== (g > 0)); z.pg = g;   // on its line, or it passed you since the last frame
+          if (!z.hitP && over && p.inv <= 0 && !inGap(z.gap, Math.atan2(dz, dx))) { z.hitP = 1; this.hurt(z.dmg, z); }
           break;
         }
       }
@@ -1060,9 +1071,12 @@ export class Run {
     const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz) || 1;
     e.mt += dt;
     const ar = st.arena;
-    if (ar && e.mode !== 'jump') { const ax = e.x - ar.x, az = e.z - ar.z, ad = Math.hypot(ax, az); if (ad > ar.r) { e.x = ar.x + ax / ad * ar.r; e.z = ar.z + az / ad * ar.r; if (e.mode === 'dash' || e.mode === 'rink') e.mt = 9; } }
-    const enter = m => { e.mode = m; e.mt = 0; e.sub = 0; e.nt = 0; e.init = 0; e.under = false; e.y = 0; if (m === e.sigMove && !e.sigSeen) { e.sigSeen = 1; this.toast(st.biome.sigName, e.color); } };
-    const next = () => { e.seqI = (e.seqI + 1) % e.seq.length; enter(e.seq[e.seqI]); };
+    // the arena wall: it holds the boss in, and ends a charge that reaches it (checked before the move and again after, so a charge never shows past the wall)
+    const wall = () => { if (ar && e.mode !== 'jump') { const ax = e.x - ar.x, az = e.z - ar.z, ad = Math.hypot(ax, az); if (ad > ar.r) { e.x = ar.x + ax / ad * ar.r; e.z = ar.z + az / ad * ar.r; if (e.mode === 'dash' || (e.mode === 'rink' && e.chg)) e.mt = 9; } } };
+    wall();
+    const enter = m => { e.mode = m; e.mt = 0; e.sub = 0; e.nt = 0; e.init = 0; e.chg = 0; e.under = false; e.y = 0; if (m === e.sigMove && !e.sigSeen) { e.sigSeen = 1; this.toast(st.biome.sigName, e.color); } };
+    // (a charge only follows its own aim: if something else came between, e.g. the signature forced at half health, it is skipped)
+    const next = () => { const prev = e.mode; e.seqI = (e.seqI + 1) % e.seq.length; if (e.seq[e.seqI] === 'dash' && prev !== 'aim') e.seqI = (e.seqI + 1) % e.seq.length; enter(e.seq[e.seqI]); };
     const who = () => e.mode === e.sigMove ? e.name + "'S " + st.biome.sigName : e.name;
     const ring = (cnt, spd, off = 0) => { this.actor = e; for (let k = 0; k < cnt; k++) this.ebullet(e.x, e.z, off + k / cnt * TAU, spd, 11); };
     // marked ground: a circle, or a lane (a strip from x,z along angle a). `dur` is in real seconds.
@@ -1147,7 +1161,7 @@ export class Run {
         const aimT = ph2 ? 0.75 : 1;
         if (!e.init) { e.init = 1; e.ca = Math.atan2(dz, dx); e.line = { a: e.ca, len: 13, w: 2.2 }; e.tq = 0; }
         if (e.mt < aimT) { keep = true; if (e.mt < aimT - 0.4) { e.ca = Math.atan2(dz, dx); e.line.a = e.ca; } break; }
-        e.x += Math.cos(e.ca) * 19 * dt; e.z += Math.sin(e.ca) * 19 * dt;
+        e.chg = 1; e.x += Math.cos(e.ca) * 19 * dt; e.z += Math.sin(e.ca) * 19 * dt;
         if ((e.tq -= dt) <= 0) { e.tq = e.few ? 0.115 : 0.075; this.ebullet(e.x, e.z, e.ca + Math.PI / 2, 2.4, 9); this.ebullet(e.x, e.z, e.ca - Math.PI / 2, 2.4, 9); this.fx.burst(e.x, e.z, 0x9ff3ff, 2, { spd: 2 }); }
         if (e.mt > aimT + 0.62) { this.fx.shake(0.3); if (!e.few) ring(8, 3.6, rnd(1)); next(); }
         break;
@@ -1178,7 +1192,7 @@ export class Run {
       case 'tide': {
         const N = e.few ? 2 : ph2 ? 4 : 3;
         if (!e.init) { e.init = 1; e.ga = Math.atan2(dz, dx); e.gd = Math.random() < 0.5 ? 1 : -1; }
-        if (e.sub < N && pulse()) { this.zones.push({ type: 'wave', enemy: true, x: e.x, z: e.z, r: 1.3, v: e.few ? 4.2 : 5, R: 13, gap: { a: e.ga + e.gd * e.sub * 0.85, h: e.few ? 0.95 : 0.62 }, by: who(), t: 0, dur: (13 - 1.3) / (e.few ? 4.2 : 5), dmg: e.dmg * (e.few ? 0.6 : 1) }); this.fx.ring(e.x, e.z, 2, 0x4dffd8, 0.3); this.audio.sfx('wave'); e.sub++; e.nt = e.mt + (e.few ? 1.26 : 0.84) * K; }
+        if (e.sub < N && pulse()) { this.zones.push({ type: 'wave', enemy: true, x: e.x, z: e.z, r: 1.3, v: e.few ? 4.2 : 5, R: 13, gap: { a: e.ga + e.gd * e.sub * (e.few ? 1.25 : 0.85), h: e.few ? 0.95 : 0.62 }, by: who(), t: 0, dur: (13 - 1.3) / (e.few ? 4.2 : 5), dmg: e.dmg * (e.few ? 0.6 : 1) }); this.fx.ring(e.x, e.z, 2, 0x4dffd8, 0.3); this.audio.sfx('wave'); e.sub++; e.nt = e.mt + (e.few ? 1.26 : 0.84) * K; }
         if (e.sub >= N && e.mt > e.nt + 0.3) next();
         break;
       }
@@ -1231,12 +1245,13 @@ export class Run {
       case 'baton': {
         const N = e.few ? 3 : ph2 ? 6 : 5;
         if (e.sub < N && pulse()) { const a = lead(0.2); lane(e.x, e.z, a, 13, 1.3, 0.55 / K, 0.65); if (ph2) lane(e.x, e.z, a + Math.PI, 13, 1.3, 0.55 / K, 0.65); this.audio.sfx('eshoot'); e.sub++; e.nt = e.mt + 0.42; }
-        else if (e.sub === N && pulse()) { this.zones.push({ type: 'wave', enemy: true, x: e.x, z: e.z, r: 1.3, v: 5.4, R: 13, gap: { a: Math.atan2(dz, dx) + Math.PI, h: 0.7 }, by: who(), t: 0, dur: (13 - 1.3) / 5.4, dmg: e.dmg }); this.audio.sfx('wave'); this.fx.shake(0.3); e.sub++; e.nt = e.mt + 0.5; }
+        else if (e.sub === N && pulse()) { this.zones.push({ type: 'wave', enemy: true, x: e.x, z: e.z, r: 1.3, v: 5.4, R: 13, gap: { a: Math.atan2(dz, dx) + (Math.random() < 0.5 ? 1 : -1), h: 0.72 }, by: who(), t: 0, dur: (13 - 1.3) / 5.4, dmg: e.dmg }); this.audio.sfx('wave'); this.fx.shake(0.3); e.sub++; e.nt = e.mt + 0.5; }
         if (e.sub > N && e.mt > e.nt) next();
         break;
       }
     }
     if (e.mode !== 'aim' && !keep) e.line = null;
+    wall();
     if (e.y < 0.5 && !e.under && d < e.r + 0.35) this.hurt(e.dmg, e);
   }
   updateEnemies(dt) {
@@ -1252,10 +1267,11 @@ export class Run {
       if (e.hexT > 0) e.hexT -= dt; if (e.shockT > 0) e.shockT -= dt; if (e.chillT > 0) e.chillT -= dt;
       if (e.burnT > 0 || e.psnT > 0) {
         e.dotT -= dt;
-        if (e.dotT <= 0) { e.dotT = 0.5; let d = 0; if (e.burnT > 0) d += e.burn * s.burnMul * 0.5; if (e.psnT > 0) d += e.psn * 0.5; this.hit(e, d, e.burnT > 0 ? 'fire' : 'nature', { dot: true, noReact: true }); if (e.dead) continue; }
+        if (e.dotT <= 0) { e.dotT = 0.5; if (e.burnT > 0) this.hit(e, e.burn * s.burnMul * 0.5, 'fire', { dot: true, noReact: true }); if (!e.dead && e.psnT > 0) this.hit(e, e.psn * 0.5, 'nature', { dot: true, noReact: true }); if (e.dead) continue; }
         e.burnT -= dt; e.psnT -= dt; if (e.psnT <= 0) e.psn = 0; if (e.burnT <= 0) e.burn = 0;
       }
       if (e.kx || e.kz) { e.x += e.kx * dt; e.z += e.kz * dt; const f = Math.exp(-8 * dt); e.kx *= f; e.kz *= f; if (Math.abs(e.kx) + Math.abs(e.kz) < 0.05) e.kx = e.kz = 0; }
+      if (e.boss && (e.under || e.y > 0)) e.stun = 0;                       // in the air or under the sand it cannot be stunned: its marks run on the real clock
       if (e.stun > 0) { e.stun -= dt; continue; }
       if (e.boss) { this.bossAI(e, dt); continue; }
       const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz) || 1;
@@ -1392,11 +1408,13 @@ export class Run {
         if (i >= this.size) i = this.size - 1;
         this.wheel[i] = { id: o.id, lvl: 1 }; break;
       }
-      case 'up': { const w = this.wheel[o.slot]; if (w && w.id === o.id) w.lvl = Math.min(MAX_RUNE_LVL, w.lvl + 1); else { const q = this.wheel.find(q => q && q.id === o.id && q.lvl < MAX_RUNE_LVL); if (q) q.lvl++; } break; }
+      // (a card names a rune, not a slot: the wheel can be rearranged while the cards are up)
+      case 'up': { const at = this.wheel[o.slot], is = q => q && q.id === o.id && q.lvl < MAX_RUNE_LVL, w = is(at) && (o.lvl === undefined || at.lvl === o.lvl) ? at : this.wheel.find(q => is(q) && q.lvl === o.lvl) || this.wheel.find(is); if (w) w.lvl++; break; }
       case 'fuse': {
-        const a = this.wheel[o.i], b = this.wheel[o.j];
-        if (!a || !b || a.id !== o.a || b.id !== o.b) break;
-        this.wheel[o.i] = { id: o.id, lvl: MAX_RUNE_LVL, fused: true }; this.wheel[o.j] = null;
+        const is = (k, id) => k >= 0 && k < this.size && this.wheel[k] && this.wheel[k].id === id && this.wheel[k].lvl >= MAX_RUNE_LVL; let i = o.i, j = o.j;
+        if (!is(i, o.a) || !is(j, o.b)) { i = this.wheel.findIndex((w, k) => is(k, o.a)); j = this.wheel.findIndex((w, k) => k !== i && is(k, o.b)); }
+        if (i < 0 || j < 0) break;
+        this.wheel[i] = { id: o.id, lvl: MAX_RUNE_LVL, fused: true }; this.wheel[j] = null;
         this.c.fusions++; if (!this.fusedIds.includes(o.id)) this.fusedIds.push(o.id);
         this.toast('FUSION: ' + RUNES[o.id].name.toUpperCase() + '!', ELEM[RUNES[o.id].elem].c);
         this.fx.flash(0xffffff, 0.7); this.fx.shake(0.6); this.fx.ring(this.p.x, this.p.z, 8, ELEM[RUNES[o.id].elem].c, 0.6); this.fx.burst(this.p.x, this.p.z, 0xffcd75, 40, { spd: 8, up: 3 });
@@ -1430,7 +1448,11 @@ export class Run {
   // is this a checkpoint this version of the game can load?
   static valid(d) {
     try {
-      return !!d && d.v === 1 && CHARS.some(c => c.id === d.char) && !!BIOME_BY_ID[d.biome] && d.n >= 0 && Array.isArray(d.wheel) && d.wheel.length === 8 && d.wheel.every(w => w === null || (RUNES[w.id] && w.lvl >= 1 && w.lvl <= MAX_RUNE_LVL))
+      const num = (...k) => k.every(q => Number.isFinite(d[q])), list = (...k) => k.every(q => Array.isArray(d[q])), obj = (...k) => k.every(q => d[q] && typeof d[q] === 'object' && !Array.isArray(d[q]));
+      if (!d || !num('n', 'volume', 'hp', 'level', 'xp', 'gold', 'kills', 'time', 'rerolls', 'revivesUsed') || !list('wheel', 'relics', 'route', 'visited', 'fusedIds') || !obj('passives', 'c', 'seenReact', 'dmgBy', 'dmgNow')) return false;
+      if (!Number.isInteger(d.n) || d.n > 60 || d.volume < 0 || d.volume > 12 || d.route.length !== VENUES.length || new Set(d.route).size !== VENUES.length || !d.fusedIds.every(id => RUNES[id]) || !Object.values(d.passives).every(v => Number.isInteger(v) && v >= 0 && v <= 9)) return false;
+      if (BIOME_BY_ID[d.biome] && !!BIOME_BY_ID[d.biome].final !== (d.n === 4)) return false;
+      return d.v === 1 && CHARS.some(c => c.id === d.char) && !!BIOME_BY_ID[d.biome] && d.n >= 0 && Array.isArray(d.wheel) && d.wheel.length === 8 && d.wheel.every(w => w === null || (RUNES[w.id] && w.lvl >= 1 && w.lvl <= MAX_RUNE_LVL))
         && d.relics.every(id => RELICS[id]) && Object.keys(d.passives).every(id => PASSIVES[id]) && d.route.every(id => BIOME_BY_ID[id]) && d.visited.every(id => BIOME_BY_ID[id]) && d.hp > 0 && d.level >= 1;
     } catch (e) { return false; }
   }
