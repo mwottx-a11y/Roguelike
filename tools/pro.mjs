@@ -1,6 +1,6 @@
 // A competent player stand-in: looks ahead in 16 directions, kites, drafts sensibly, buys heals when hurt.
 // node tools/pro.mjs <runs> <volume> <metaFraction> [maxStage]
-import { Run } from '../src/game.js';
+import { Run, inGap } from '../src/game.js';
 import { META, RUNES, CHARS, MAX_RUNE_LVL } from '../src/data.js';
 const runs = +process.argv[2] || 10, volume = +process.argv[3] || 0, rank = +process.argv[4] || 0, maxStage = +process.argv[5] || 5;
 const metaLevels = {}; for (const m of META) metaLevels[m.id] = Math.min(m.max, Math.round(m.max * rank));
@@ -11,13 +11,19 @@ function steer(run) {
     const dx = k < 0 ? 0 : Math.cos(k / 16 * TAU), dz = k < 0 ? 0 : Math.sin(k / 16 * TAU), x = p.x + dx * sp * look, z = p.z + dz * sp * look; let sc = 0;
     for (const e of run.enemies) { if (e.dead) continue; const ex = e.x + (p.x - e.x) * 0.12, ez = e.z + (p.z - e.z) * 0.12, d = Math.hypot(x - ex, z - ez) - e.r; if (d < 5) sc -= (e.boss ? 3 : 1) * (d < 0.9 ? 60 : 6 / (d * d)); }
     for (const b of run.bullets) { const d = Math.hypot(x - (b.x + b.vx * look), z - (b.z + b.vz * look)); if (d < 2.5) sc -= d < 0.7 ? 80 : 5 / (d * d); }
-    for (const q of run.zones) if (q.enemy) { const d = Math.hypot(x - q.x, z - q.z); if (d < q.r + 0.4) sc -= 70; }
+    for (const q of run.zones) if (q.enemy) {
+      if (q.line) { const L = q.line, ux = Math.cos(L.a), uz = Math.sin(L.a), rx = x - q.x, rz = z - q.z, al = rx * ux + rz * uz; if (al > -0.5 && al < L.len + 0.5 && Math.abs(rx * uz - rz * ux) < L.w / 2 + 0.5) sc -= 70; }
+      else if (q.type === 'wave') { const d = Math.hypot(x - q.x, z - q.z); if (!q.hitP && Math.abs(d - (q.r + q.v * look)) < 1 && !inGap(q.gap, Math.atan2(z - q.z, x - q.x))) sc -= 70; }
+      else { const d = Math.hypot(x - q.x, z - q.z); if (d < q.r + 0.4) sc -= 70; }
+    }
     const ar = run.stage.arena; if (ar && Math.hypot(x - ar.x, z - ar.z) > ar.r - 0.5) sc -= 40;
     let g = 0; for (const u of run.pickups) { const d = Math.hypot(x - u.x, z - u.z); if (d < 7) g += (u.type === 'chest' || u.type === 'heart' ? 3 : 0.25) / (1 + d); } sc += Math.min(3, g);
     if (run.spot) sc += 2.5 / (1 + Math.hypot(x - run.spot.x, z - run.spot.z));
     if (sc > bs) { bs = sc; best = k; bx = dx; bz = dz; }
   }
   run.input.x = bx; run.input.z = bz;
+  // a wall of water about to arrive and no gap here: dash through it, toward where it came from
+  for (const q of run.zones) if (q.type === 'wave' && !q.hitP && p.dashN > 0) { const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz) || 1; if (d > q.r && d - q.r < 0.8 && !inGap(q.gap, Math.atan2(dz, dx))) { run.input.x = -dx / d; run.input.z = -dz / d; run.input.dash = true; return; } }
   if (bs < -55 && p.dashN > 0) run.input.dash = true;
   if (run.drop >= 100 && (run.enemies.length > 25 || run.stage.boss)) run.input.drop = true;
 }

@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { G, C, makeRoot, txt, img, btn, panel, tap, clear, hexs } from './kit.js';
 import { ELEM_GENRE, GENRES } from '../music.js';
 import { ALL_STYLES, mixForStyle } from '../blend.js';
-import { save, persist, resetSave, metaLvl, checkFeats, metaTotals } from '../save.js';
+import { save, persist, resetSave, metaLvl, checkFeats, metaTotals, loadRun, clearRun } from '../save.js';
+import { Run } from '../game.js';
 import { CHARS, META, metaCost, RUNES, RUNE_IDS, ELEM, FEATS, FUSIONS, DUETS, SKINS, VOLUME_MAX, volumeDesc, TIPS, BIOMES } from '../data.js';
 
 export class MenuScene extends Phaser.Scene {
@@ -75,7 +76,15 @@ export class MenuScene extends Phaser.Scene {
     btn(this, r, x - 80, vy, 30, 26, '-', () => { save.volume = Math.max(0, save.volume - 1); persist(); this.build(); }, { size: 16 }).setDisabled(save.volume <= 0);
     btn(this, r, x + 80, vy, 30, 26, '+', () => { save.volume = Math.min(save.maxVolume, save.volume + 1); persist(); this.build(); }, { size: 16 }).setDisabled(save.volume >= save.maxVolume);
     // play / unlock
-    if (owned) {
+    const sv = loadRun(), kept = sv && Run.valid(sv.run) ? sv.run : null;
+    if (kept) {
+      // a run was left at a shop: pick it up, or (two taps) give it up for a new one
+      const b = btn(this, r, x - 40, by - 116, 150, 52, 'CONTINUE', () => { G.resume = true; G.audio.unlock(); this.scene.start('run'); }, { size: 20, fill: 0x7a1f6a, border: 0xff5ccd, sfx: 'pick' });
+      b.label.y = -9; txt(this, b, 0, 12, `${(CHARS.find(c => c.id === kept.char) || ch).name}  STAGE ${kept.n + 2}  LV ${kept.level}`, 9, C.gold);
+      this.tweens.add({ targets: b, scale: 1.04, duration: 375, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      const nb = btn(this, r, x + 78, by - 116, 70, 52, this._newSure ? 'SURE?' : 'NEW\nRUN', () => { if (this._newSure) { this._newSure = false; clearRun(); if (owned) { save.char = ch.id; persist(); G.audio.unlock(); this.scene.start('run'); } else this.build(); } else { this._newSure = true; this.build(); } }, { size: 12, color: this._newSure ? C.red : C.text });
+      nb.label.setAlign('center');
+    } else if (owned) {
       const b = btn(this, r, x, by - 116, 220, 52, 'PLAY', () => { save.char = ch.id; persist(); G.audio.unlock(); this.scene.start('run'); }, { size: 28, fill: 0x7a1f6a, border: 0xff5ccd, sfx: 'pick' });
       this.tweens.add({ targets: b, scale: 1.05, duration: 375, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     } else {

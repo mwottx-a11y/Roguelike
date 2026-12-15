@@ -5,6 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { BIOMES, ELEM, RUNES } from './data.js';
+import { inGap } from './game.js';
 
 const TAU = Math.PI * 2;
 const hash = (x, z, s = 0) => { const n = Math.sin(x * 127.1 + z * 311.7 + s * 74.7) * 43758.5453; return n - Math.floor(n); };
@@ -295,12 +296,14 @@ export class World {
 
     // zones under everything
     for (const z of run.zones) {
-      const q = z.t / z.dur; A.pri = z.type === 'hazard';
+      const q = z.t / z.dur; A.pri = !!z.enemy;
       if (z.type === 'nova') { A.add('ring', z.x, 0.15, z.z, z.r * 2, z.r * 2, z.color, 1.8 * (1 - q * 0.6), 0, 1); A.add('disc', z.x, 0.1, z.z, z.r * 2, z.r * 2, z.color, 0.05, 0, 1); }
       else if (z.type === 'rift') { const s = z.r * 2 * Math.min(1, z.t * 4) * (q > 0.9 ? (1 - q) * 10 : 1); A.add('ring', z.x, 0.12, z.z, s, s, z.color, 1.2, t * 3, 1); A.add('ring', z.x, 0.14, z.z, s * 0.6, s * 0.6, z.color, 1.2, -t * 5, 1); A.add('glow', z.x, 0.16, z.z, s * 0.3, s * 0.3, 0xffffff, 0.5, 0, 1); if (Math.random() < 0.5) { const a = Math.random() * TAU; this.parts.push({ x: z.x + Math.cos(a) * z.r, y: 0.3, z: z.z + Math.sin(a) * z.r, vx: -Math.cos(a) * 5, vy: 0, vz: -Math.sin(a) * 5, life: 0.4, max: 0.4, color: z.color, size: 0.2 }); } }
       else if (z.type === 'cloud') { const al = Math.min(1, z.t * 4) * Math.min(1, (z.dur - z.t) * 2); for (let k = 0; k < 3; k++) { const a = k / 3 * TAU + t * 0.6, rr = z.r * 0.5; A.add('glow', z.x + Math.cos(a) * rr, 0.2 + 0.1 * Math.sin(t * 3 + k), z.z + Math.sin(a) * rr, z.r * 0.9, z.r * 0.9, z.color, 0.22 * al, 0, 1); } A.add('ringthin', z.x, 0.1, z.z, z.r * 2, z.r * 2, z.color, 0.6 * al, 0, 1); }
       else if (z.type === 'meteor') { A.add('tele', z.x, 0.1, z.z, z.r * 2, z.r * 2, 0xff7a3d, 0.9, 0, 1); const y = (1 - q) * 14; A.add('glow', z.x + y * 0.3, y, z.z, 2.2, 2.2, 0xff9a4d, 1.6); A.add('orb', z.x + y * 0.3, y + 0.6, z.z, 0.9, 0.9, 0xffffff, 1.5); }
+      else if (z.type === 'hazard' && z.line) { const L = z.line, mx = z.x + Math.cos(L.a) * L.len / 2, mz = z.z + Math.sin(L.a) * L.len / 2; A.add('px', mx, 0.1, mz, L.len, L.w, 0xff3050, 0.16 + 0.1 * Math.abs(Math.sin(t * 16)), L.a, 1); A.add('px', mx, 0.11, mz, L.len, L.w * q, z.zap ? 0xffe14d : 0xff3050, 0.42, L.a, 1); }
       else if (z.type === 'hazard') { A.add('tele', z.x, 0.1, z.z, z.r * 2, z.r * 2, 0xff3050, 1.2, 0, 1); A.add('disc', z.x, 0.11, z.z, z.r * 2 * q, z.r * 2 * q, 0xff3050, 0.35, 0, 1); }
+      else if (z.type === 'wave') { const N = 40, seg = TAU * z.r / N * 1.1, al = Math.min(1, (z.R - z.r) * 0.6); for (let k = 0; k < N; k++) { const a = k / N * TAU; if (inGap(z.gap, a)) continue; const x = z.x + Math.cos(a) * z.r, zz = z.z + Math.sin(a) * z.r; A.add('px', x, 0.12, zz, seg, 0.46, 0xff2a6a, 1.25 * al, a + Math.PI / 2, 1); A.add('px', x, 0.13, zz, seg, 0.13, 0xffe0f0, 1.2 * al, a + Math.PI / 2, 1); } }
     }
     A.pri = true;
     // spotlight objective + compass pip

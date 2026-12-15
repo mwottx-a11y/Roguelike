@@ -300,6 +300,8 @@ export class Audio {
     if (this.hT >= this.quiet) this.playBeat(sc, this.hBeat % sc.beats, -1, this.hT, bd, this.held === 'over' ? 2 : 1);
     this.hT += bd; this.hBeat++;
   }
+  // how long after the game fires a wheel step the player hears it: the scheduling lead plus what the device adds
+  lag() { const c = this.ctx; if (!c || !this.opts.music) return 0; const o = c.outputLatency || c.baseLatency || 0; return 0.03 + (o > 0 && o < 0.3 ? o : 0); }
   // seconds until the hold loop's next unscheduled beat: the game restarts its wheel there, so the pulse never breaks
   beatIn() { return this.held && this.ctx && (this.scene || this.booth) ? Math.max(0, this.hT - 0.03 - this.ctx.currentTime) : null; }
   // stage clear: the home chord, the root and a crash, thrown into the echo
@@ -347,6 +349,7 @@ export class Audio {
       case 'deny': this.tone(f, 'square', 160, 0.12, 0.1); break;
       case 'buy': this.tone(f, 'square', 880, 0.06, 0.08); this.tone(f, 'square', 1320, 0.14, 0.08, { delay: 0.06 }); break;
       case 'dash': this.noise(f, 0.16, 0.2, { type: 'bandpass', f: 800, to: 3200 }); break;
+      case 'onbeat': this.tone(f, 'triangle', this.inKey(0, 2), 0.1, 0.16); this.tone(f, 'triangle', this.inKey(2, 2), 0.16, 0.14, { delay: 0.05 }); this.syn.drum(f, 'rock', 'clap', this.ctx.currentTime, 0.5); break;
       case 'hurt': this.tone(f, 'sawtooth', 220, 0.22, 0.3, { to: 60 }); this.noise(f, 0.12, 0.3, { type: 'lowpass', f: 900 }); break;
       case 'die': this.tone(f, 'sawtooth', 330, 1.1, 0.35, { to: 30 }); this.noise(f, 0.6, 0.3, { type: 'lowpass', f: 1200, to: 100 }); break;
       case 'zap': this.tone(f, 'square', 1800, 0.07, 0.045, { to: 300 }); break;

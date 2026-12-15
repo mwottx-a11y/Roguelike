@@ -38,7 +38,13 @@ export function loadSave() {
 export function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* ignore */ }
 }
-export function resetSave() { save = fresh(); persist(); }
+export function resetSave() { save = fresh(); persist(); clearRun(); }
+
+// The run in progress: written at every shop, read back by CONTINUE on the menu, removed when the run ends.
+const RUN_KEY = 'hexbeat_run_v1';
+export function saveRun(d) { try { localStorage.setItem(RUN_KEY, JSON.stringify(d)); } catch (e) { /* ignore */ } }
+export function loadRun() { try { const raw = localStorage.getItem(RUN_KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+export function clearRun() { try { localStorage.removeItem(RUN_KEY); } catch (e) { /* ignore */ } }
 
 export const metaLvl = id => save.meta[id] || 0;
 export const hasRune = id => save.runes.includes(id);

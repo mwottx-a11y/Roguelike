@@ -9,7 +9,8 @@ function bot(run) {
   const p = run.p; let fx = 0, fz = 0;
   for (const e of run.enemies) { const dx = p.x - e.x, dz = p.z - e.z, d2 = dx * dx + dz * dz; if (d2 < 36) { const w = (e.boss ? 3 : 1) / (d2 + 0.3); fx += dx * w; fz += dz * w; } }
   for (const b of run.bullets) { const dx = p.x - b.x, dz = p.z - b.z, d2 = dx * dx + dz * dz; if (d2 < 9) { const w = 2 / (d2 + 0.2); fx += dx * w; fz += dz * w; } }
-  for (const z of run.zones) if (z.enemy) { const dx = p.x - z.x, dz = p.z - z.z, d2 = dx * dx + dz * dz; if (d2 < (z.r + 1) ** 2) { fx += dx * 3 / (d2 + 0.2); fz += dz * 3 / (d2 + 0.2); } }
+  for (const z of run.zones) if (z.enemy && z.line) { const L = z.line, ux = Math.cos(L.a), uz = Math.sin(L.a), rx = p.x - z.x, rz = p.z - z.z, al = rx * ux + rz * uz, side = rx * uz - rz * ux; if (al > -1 && al < L.len + 1 && Math.abs(side) < L.w / 2 + 1) { const k = (side >= 0 ? 1 : -1) * 3 / (Math.abs(side) + 0.3); fx += uz * k; fz -= ux * k; } }
+  for (const z of run.zones) if (z.enemy && !z.line && z.type !== 'wave') { const dx = p.x - z.x, dz = p.z - z.z, d2 = dx * dx + dz * dz; if (d2 < (z.r + 1) ** 2) { fx += dx * 3 / (d2 + 0.2); fz += dz * 3 / (d2 + 0.2); } }
   let best = null, bd = 60; for (const g of run.pickups) { const d = (g.x - p.x) ** 2 + (g.z - p.z) ** 2; if (d < bd) { bd = d; best = g; } }
   if (best) { const d = Math.sqrt(bd) || 1; fx += (best.x - p.x) / d * 0.35; fz += (best.z - p.z) / d * 0.35; }
   const l = Math.hypot(fx, fz); run.input.x = l > 0.05 ? fx / l : 0; run.input.z = l > 0.05 ? fz / l : 0;

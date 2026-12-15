@@ -1,10 +1,14 @@
 import Phaser from 'phaser';
 import { G, C, makeRoot, metrics, txt, img, btn, panel, tap, box, hexs } from './kit.js';
-import { save, persist, checkFeats } from '../save.js';
-import { Run, xpNeed } from '../game.js';
+import { save, persist, checkFeats, saveRun, loadRun, clearRun } from '../save.js';
+import { Run, xpNeed, TUNE } from '../game.js';
 import { ELEM_GENRE, GENRES, genreMix } from '../music.js';
 import { allocate, seats, ALL_STYLES } from '../blend.js';
-import { RUNES, ELEM, PASSIVES, RELICS, MAX_RUNE_LVL, BIOMES, fusionOf, fusionPartners } from '../data.js';
+import { RUNES, ELEM, PASSIVES, RELICS, MAX_RUNE_LVL, BIOMES, BIOME_BY_ID, MUTATORS, fusionOf, fusionPartners } from '../data.js';
+
+// damage sources that are not a rune on the wheel
+const SRC_NAME = { _burn: 'Burn', _psn: 'Poison', _react: 'Reactions', _beat: 'On-beat dash', _drop: 'DROP', _pluck: 'Empty slots', _relic: 'Relics', _other: 'Other' };
+const srcName = id => SRC_NAME[id] || (RUNES[id] ? RUNES[id].name : id);
 
 const fmtTime = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -12,7 +16,11 @@ export class RunScene extends Phaser.Scene {
   constructor() { super('run'); }
   create() {
     G.world.reset();
-    this.run = new Run({ char: save.char, volume: save.volume, metaLevels: save.meta, unlocked: save.runes, fx: G.world.fx, audio: G.audio, skin: save.skin });
+    // CONTINUE on the menu: the run picks up at the shop it was last saved at (see checkpoint)
+    const sv = G.resume ? loadRun() : null, back = !!sv && Run.valid(sv.run); G.resume = false;
+    this.run = new Run({ char: back ? sv.run.char : save.char, volume: back ? sv.run.volume : save.volume, metaLevels: save.meta, unlocked: save.runes, fx: G.world.fx, audio: G.audio, skin: save.skin });
+    this.shopData = null;
+    if (back) { this.run.restore(sv.run); this.shopData = this.thawShop(sv.shop); } else clearRun();
     this.ov = null; this.ovKind = null; this.paused = false; this.joy = null; this.deadT = 0; this.banked = null; this.swapSel = -1; this.toastQ = []; this.toastT = 0; this.setlist = []; this.styleFlash = null; this._dk = null; this._dkT = 0; this._quit = false; this._sfxed = false; this.root = null; this.ovRoot = null;
     this.keys = this.input.keyboard ? this.input.keyboard.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,SHIFT,E,ESC,P') : null;
     this.jg = this.add.graphics().setDepth(5);
@@ -23,7 +31,18 @@ export class RunScene extends Phaser.Scene {
     this.input.on('pointerup', up); this.input.on('pointerupoutside', up);
     this.scale.on('resize', this.relayout, this);
     this.events.once('shutdown', () => { this.scale.off('resize', this.relayout, this); G.audio.hold(false); });
-    if (!save.seenTutorial) this.openTutorial();
+    if (back) this.setlist = Array.isArray(sv.setlist) ? sv.setlist.slice() : [];
+    else if (!save.seenTutorial) this.openTutorial();
+  }
+  // The run, as it stands at the shop, goes to storage: closing the game (or a phone dropping the tab) costs at
+  // most the stage in progress. d = the shop's offers and roads, so coming back cannot reroll them.
+  checkpoint(d) { saveRun({ run: this.run.snapshot(), setlist: this.setlist, shop: { offers: d.offers, next: d.next.map(q => ({ mut: q.id, biome: q.biome.id })) } }); }
+  thawShop(sh) {
+    try {
+      const next = sh.next.map(q => ({ ...MUTATORS.find(mu => mu.id === q.mut), biome: BIOME_BY_ID[q.biome] }));
+      const ok = next.length === 2 && next.every(q => q.id && q.biome) && sh.offers.every(o => o.kind === 'heal' || (o.kind === 'relic' && RELICS[o.id]) || (o.kind === 'up' && RUNES[o.id]));
+      return ok ? { offers: sh.offers, next } : null;
+    } catch (e) { return null; }
   }
   relayout() { const k = this.ovKind, d = this.ovData; this.joy = null; this.buildHud(); if (k) this.openOverlay(k, d); }
 
@@ -44,6 +63,7 @@ export class RunScene extends Phaser.Scene {
     h.boss = txt(this, r, m.cx, 66 + top, '', 11, C.red, 0.5, 0.5, { bold: true });
     h.relics = this.add.container(L, 58 + top); r.add(h.relics); h.relicN = -1;
     h.toast = txt(this, r, m.cx, m.UH * 0.27, '', 30, C.text, 0.5, 0.5, { bold: true, stroke: 6 }).setAlpha(0);
+    h.call = txt(this, r, m.cx, m.UH * 0.5 - 58, '', 15, C.gold, 0.5, 0.5, { bold: true, stroke: 4 }).setAlpha(0); h.callId = this.run.call ? this.run.call.id : -1;   // ON BEAT / EARLY / LATE, over the player
     btn(this, r, R - 8, 22 + top, 24, 24, 'II', () => this.openOverlay('pause'), { size: 11 });
     // wheel strip
     const by = m.UH - m.bot;
@@ -114,6 +134,12 @@ export class RunScene extends Phaser.Scene {
     // buttons
     const circ = (c, q, col, ready, label) => { const G2 = c.g; G2.clear(); G2.fillStyle(C.ink, 0.55); G2.fillCircle(0, 0, 34); G2.lineStyle(4, 0x4a4266, 1); G2.strokeCircle(0, 0, 32); if (q > 0) { G2.lineStyle(4, col, 1); G2.beginPath(); G2.arc(0, 0, 32, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, q)); G2.strokePath(); } if (ready) { G2.fillStyle(col, 0.25 + 0.2 * run.beat); G2.fillCircle(0, 0, 30); } c.t.setText(label); c.t.setColor(ready ? C.text : C.dim); };
     circ(h.dash, p.dashN >= s.dashes ? 1 : 1 - p.dashCd / run.dashMax(), 0x73eff6, p.dashN > 0 && !s.noDash, s.dashes > 1 ? `DASH ${p.dashN}` : 'DASH');
+    { // the beat, drawn on the DASH button: a ring closes on the rim and meets it as the beat sounds. Gold: dash now.
+      const G2 = h.dash.g, b = run.pulse(), q = Math.min(1, b.until / b.len), hot = Math.min(b.since, b.until) <= run.beatWindow(b.len);
+      if (p.dashN > 0 && !s.noDash && run.state === 'play') { G2.lineStyle(hot ? 4 : 2, hot ? 0xffcd75 : 0xffffff, hot ? 1 : 0.2 + 0.5 * (1 - q)); G2.strokeCircle(0, 0, 33 + 15 * q); }
+      for (let k = 0; k < TUNE.grooveMax; k++) { G2.fillStyle(k < run.groove ? 0xffcd75 : 0x4a4266, k < run.groove ? 1 : 0.7); G2.fillRect(-52, 13 - k * 10, 6, 8); }   // GROOVE, a level per on-beat dash in a row
+      const cl = run.call; if (cl && cl.id !== h.callId) { h.callId = cl.id; this.tweens.killTweensOf(h.call); h.call.setText(cl.text).setColor(hexs(cl.color)).setAlpha(1).setScale(1.35).setY(m.UH * 0.5 - 58); this.tweens.add({ targets: h.call, scale: 1, duration: 120, ease: 'Back.easeOut' }); this.tweens.add({ targets: h.call, alpha: 0, y: m.UH * 0.5 - 74, delay: 380, duration: 260 }); }
+    }
     const dr = run.dropT > 0; circ(h.drop, dr ? run.dropT / s.dropDur : run.drop / 100, 0xff5ccd, run.drop >= 100 || dr, dr ? 'x2!' : 'DROP');
     h.drop.setScale(run.drop >= 100 ? 1.05 + 0.08 * run.beat : 1);
     // toasts
@@ -176,8 +202,8 @@ export class RunScene extends Phaser.Scene {
     if (!this.ov) {
       if (W.hitstopT > 0) W.hitstopT -= dt; else run.update(dt);
       if (run.pending.length && (run.state === 'play' || (run.state === 'clear' && run.stage.clearT <= 0.3))) this.openOverlay(run.pending.shift());   // the stage-clear chord gets its two seconds in the open; the relic and the level-ups follow it
-      else if (run.state === 'shop') this.openOverlay('shop');
-      else if (run.state === 'dead') { this.deadT += dt; if (this.deadT > 1.3) this.openOverlay('over'); }
+      else if (run.state === 'shop') { const d = this.shopData; this.shopData = null; this.openOverlay('shop', d || undefined); }
+      else if (run.state === 'dead') { if (!this.deadT) clearRun(); this.deadT += dt; if (this.deadT > 1.3) this.openOverlay('over'); }
     }
     W.render(run, this.ov ? dt * 0.15 : dt);
     this.hudTick(false);
@@ -208,12 +234,18 @@ export class RunScene extends Phaser.Scene {
     const w = this.wheelRow(o, m.cx, y, size, i => {
       if (this.ov.replace) { replaceCb(i); return; }
       if (this.swapSel < 0) { this.swapSel = i; G.audio.sfx('ui'); }
-      else { if (this.swapSel !== i) { run.swap(this.swapSel, i); G.audio.sfx('pick'); } this.swapSel = -1; w.refresh(); }
+      else { if (this.swapSel !== i) { run.swap(this.swapSel, i); G.audio.sfx('pick'); if (this.ovKind === 'shop' && this.ovData) this.checkpoint(this.ovData); } this.swapSel = -1; w.refresh(); shares(); }
       draw();
     });
     w.c.add(sel);
+    // under each spell: its share of the damage dealt this stage (the whole run, before a stage has seen any)
+    const sh = run.dmgShare(), lab = w.slots.map(sl => txt(this, sl, 0, size / 2 + 15, '', 8, C.dim, 0.5, 0.5));
+    const shares = () => { const cnt = {}; for (let i = 0; i < run.size; i++) { const q = run.wheel[i]; if (q) cnt[q.id] = (cnt[q.id] || 0) + 1; }
+      let top = 0; const v = lab.map((t, i) => { const q = run.wheel[i]; return q && RUNES[q.id].type === 'spell' && sh.total > 0 ? (sh.by[q.id] || 0) / cnt[q.id] : -1; }); for (const x of v) if (x > top) top = x;
+      lab.forEach((t, i) => t.setText(v[i] < 0 ? '' : Math.round(v[i] * 100) + '%').setColor(v[i] > 0 && v[i] === top ? C.gold : C.dim)); };
+    shares();
     const draw = () => { sel.clear(); if (this.swapSel >= 0) { const x = (this.swapSel - (run.size - 1) / 2) * (size + 4); sel.lineStyle(2, 0xffffff, 1); sel.strokeRect(x - size / 2 - 2, -size / 2 - 2, size + 4, size + 4); } };
-    this.ov.hint = txt(this, o, m.cx, y + size / 2 + 16, 'YOUR WHEEL: tap two slots to swap them', 9, C.dim);
+    this.ov.hint = txt(this, o, m.cx, y + size / 2 + 29, 'YOUR WHEEL: tap two slots to swap them' + (sh.total > 0 ? '.  % = damage ' + (sh.stage ? 'this stage' : 'this run') : ''), 9, C.dim);
     return w;
   }
   card(o, x, y, w, h, opt, cb, price) {
@@ -273,6 +305,7 @@ export class RunScene extends Phaser.Scene {
   ovShop(o) {
     const m = this.m, run = this.run, x = m.cx;
     const d = this.ovData || (this.ovData = { offers: run.shopOffers(), next: run.nextStageOptions() });
+    this.checkpoint(d);
     const top = Math.max(50, (m.UH - 600) / 2 + 50) + m.top;
     txt(this, o, x, top, 'BACKSTAGE', 28, C.pink, 0.5, 0.5, { bold: true, stroke: 6 });
     const gold = txt(this, o, x, top + 24, '', 14, C.gold, 0.5, 0.5, { bold: true });
@@ -307,7 +340,9 @@ export class RunScene extends Phaser.Scene {
     this.editWheel(o, y, () => {}); y += 60;
     const pas = Object.keys(run.passives).map(id => `${PASSIVES[id].name} ${run.passives[id]}`).join('   ') || 'No tomes yet';
     txt(this, o, x, y, pas, 9, C.green, 0.5, 0, { wrap: 330 }); y += 30;
-    txt(this, o, x, y, `DMG x${s.dmg.toFixed(2)}   TEMPO x${s.tempo.toFixed(2)}   CRIT ${Math.round(s.crit * 100)}%   AREA x${s.area.toFixed(2)}\nARMOR ${s.armor}   SPEED ${s.speed.toFixed(1)}   KILLS ${run.kills}   TIME ${fmtTime(run.time)}`, 9, C.dim, 0.5, 0, { ls: 4 }); y += 40;
+    txt(this, o, x, y, `DMG x${s.dmg.toFixed(2)}   TEMPO x${s.tempo.toFixed(2)}   CRIT ${Math.round(s.crit * 100)}%   AREA x${s.area.toFixed(2)}\nARMOR ${s.armor}   SPEED ${s.speed.toFixed(1)}   KILLS ${run.kills}   TIME ${fmtTime(run.time)}`, 9, C.dim, 0.5, 0, { ls: 4 }); y += 34;
+    { const sh = run.dmgShare(), rest = Object.keys(sh.by).filter(k => k[0] === '_' && sh.by[k] >= 0.005).sort((a, b) => sh.by[b] - sh.by[a]).map(k => `${srcName(k).toUpperCase()} ${Math.round(sh.by[k] * 100)}%`);
+      txt(this, o, x, y, `ON BEAT ${run.c.onBeat}/${run.c.dashes} DASHES   GROOVE ${run.groove}/${TUNE.grooveMax}${rest.length ? '\n' + rest.join('   ') : ''}`, 9, C.gold, 0.5, 0, { ls: 4, wrap: 336 }); } y += 30;
     run.relics.slice(0, 8).forEach((id, i) => { const R = RELICS[id]; img(this, o, x - 160, y + i * 17 + 5, R.icon, 2, 0xffcd75); txt(this, o, x - 146, y + i * 17 + 5, `${R.name}: ${R.desc}`, 8, C.dim, 0, 0.5); });
     const by = Math.max(y + 8 * 17 + 30, m.UH - m.bot - 110);
     btn(this, o, x, by, 220, 44, 'RESUME', () => this.closeOverlay(), { size: 20, fill: 0x7a1f6a, border: 0xff5ccd });
@@ -318,7 +353,7 @@ export class RunScene extends Phaser.Scene {
     const m = this.m, x = m.cx, y = m.UH / 2;
     panel(this, o, x, y, 330, 330, C.panel, 0xff5ccd);
     txt(this, o, x, y - 135, 'HOW TO PLAY', 24, C.pink, 0.5, 0.5, { bold: true });
-    const lines = [[m.touch ? 'DRAG anywhere to move.' : 'WASD / arrows to move.', C.text], ['Your WHEEL casts by itself, one slot per beat.', C.cyan], ['Level up to add RUNES. ORDER matters: mods boost\nthe next spell, the DOWNBEAT (gold bar) hits hardest.', C.text], ['DASH through danger. Fill the DROP meter\nwith kills for double tempo.', C.gold], ['Two MAX runes side by side can FUSE.\nMore slots change the time signature.', C.pink], ['Survive the timer, beat the boss, go deeper.', C.text]];
+    const lines = [[m.touch ? 'DRAG anywhere to move.' : 'WASD / arrows to move.', C.text], ['Your WHEEL casts by itself, one slot per beat.', C.cyan], ['Level up to add RUNES. ORDER matters: mods boost\nthe next spell, the DOWNBEAT (gold bar) hits hardest.', C.text], ['DASH through danger: ON THE BEAT it hits back.\nFill the DROP meter with kills for double tempo.', C.gold], ['Two MAX runes side by side can FUSE.\nMore slots change the time signature.', C.pink], ['Survive the timer, beat the boss, go deeper.', C.text]];
     lines.forEach(([s, c], i) => txt(this, o, x, y - 96 + i * 37, s, 11, c, 0.5, 0.5, { ls: 2 }));
     btn(this, o, x, y + 128, 180, 40, "LET'S GO", () => { save.seenTutorial = true; persist(); this.closeOverlay(); }, { size: 18, fill: 0x7a1f6a, border: 0xff5ccd, sfx: 'pick' });
   }
@@ -332,7 +367,7 @@ export class RunScene extends Phaser.Scene {
       st.bestStage = Math.max(st.bestStage, sm.cleared); st.bestLevel = Math.max(st.bestLevel, sm.level); st.bestCombo = Math.max(st.bestCombo, sm.maxCombo);
       let volUp = false; if (sm.won && run.volume >= save.maxVolume && save.maxVolume < 12) { save.maxVolume++; save.volume = save.maxVolume; volUp = true; }
       for (const id of run.fusedIds) if (!save.fusions.includes(id)) save.fusions.push(id);
-      const feats = checkFeats(sm); persist();
+      const feats = checkFeats(sm); persist(); clearRun();
       this.banked = { sm, feats, volUp };
     }
     const { sm, feats, volUp } = this.banked, won = sm.won;
@@ -340,10 +375,12 @@ export class RunScene extends Phaser.Scene {
     txt(this, o, x, y, won ? 'STANDING OVATION' : 'SILENCED', won ? 28 : 36, won ? C.gold : C.red, 0.5, 0.5, { bold: true, stroke: 6 }); y += 30;
     txt(this, o, x, y, `${run.char.name}  -  STAGE ${sm.stage}  ${run.stage.biome.name}`, 10, C.dim); y += 13;
     if (this.setlist.length) txt(this, o, x, y, 'SETLIST: ' + this.setlist.map(id => this.styleName(id)).join(', ').toUpperCase(), 8, C.cyan, 0.5, 0.5, { wrap: 330 }); y += 13;
-    panel(this, o, x, y + 62, 300, 124);
-    const rows = [['TIME', fmtTime(sm.time)], ['LEVEL', sm.level], ['KILLS', sm.kills], ['BEST COMBO', 'x' + sm.maxCombo], ['STAGES CLEARED', sm.cleared], ['REACTIONS', sm.reactions]];
+    { const sh = run.dmgShare(true), top = Object.keys(sh.by).sort((a, b) => sh.by[b] - sh.by[a]).slice(0, 3).filter(k => sh.by[k] >= 0.01);
+      if (top.length) txt(this, o, x, y, 'TOP DAMAGE: ' + top.map(k => `${srcName(k)} ${Math.round(sh.by[k] * 100)}%`).join(',  ').toUpperCase(), 8, C.gold, 0.5, 0.5, { wrap: 336 }); } y += 13;
+    panel(this, o, x, y + 71, 300, 143);
+    const rows = [['TIME', fmtTime(sm.time)], ['LEVEL', sm.level], ['KILLS', sm.kills], ['BEST COMBO', 'x' + sm.maxCombo], ['STAGES CLEARED', sm.cleared], ['REACTIONS', sm.reactions], ['ON-BEAT DASHES', `${sm.onBeat}/${sm.dashes}`]];
     rows.forEach(([k, v], i) => { txt(this, o, x - 132, y + 14 + i * 19, k, 11, C.dim, 0, 0.5); txt(this, o, x + 132, y + 14 + i * 19, String(v), 12, C.text, 1, 0.5, { bold: true }); });
-    y += 146;
+    y += 165;
     const et = txt(this, o, x, y, '+0 ECHOES', 26, C.pink, 0.5, 0.5, { bold: true, stroke: 5 });
     this.tweens.addCounter({ from: 0, to: sm.echoes, duration: 900, ease: 'Cubic.easeOut', onUpdate: tw => et.setText(`+${Math.round(tw.getValue())} ECHOES`) });
     y += 22; txt(this, o, x, y, `TOTAL ${save.echoes}`, 10, C.dim); y += 20;
