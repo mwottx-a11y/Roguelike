@@ -31,19 +31,33 @@ for (const b of BIOMES) for (const n of [0, 3]) attempt(`biome ${b.id} stage ${n
 for (const k in ENEMIES) attempt('creature ' + k, () => { const run = new Run({ char: 'cantor' }); run.enemies.length = 0; for (let i = 0; i < 4; i++) run.spawn(k, 4 + i, 2); for (let i = 0; i < 300; i++) { run.stage.spawnAcc = -99; run.p.hp = 100; run.update(1 / 30); } });
 // once the wheel is full an upgrade to a rune on it is always offered (while one is below MAX); with a slot still
 // empty upgrades come only by chance
-attempt('an upgrade is guaranteed only on a full wheel', () => {
-  let open = 0, openUp = 0;
-  for (let t = 0; t < 600; t++) { const run = new Run({ char: CHARS[t % CHARS.length].id }); run.passives.slot = t % 4; run.recalc(); const ids = Object.keys(RUNES).filter(id => !RUNES[id].fusion); run.unlocked = ids; const full = t % 2 === 0;
-    for (let i = 0; i < run.size; i++) run.wheel[i] = full || Math.random() < 0.6 ? { id: ids[(Math.random() * ids.length) | 0], lvl: 1 + ((Math.random() * 5) | 0) } : null;
-    if (!full) { run.wheel[0] = { id: 'bolt', lvl: 1 }; run.wheel[run.size - 1] = null; }
-    run.wheelChanged(); const low = run.wheel.some((w, i) => i < run.size && w && w.lvl < MAX_RUNE_LVL), ch = run.levelChoices(), up = ch.some(c => c.kind === 'up');
-    if (full && low && !up) throw new Error('full wheel, no upgrade among ' + ch.map(c => c.kind + ':' + c.id));
-    if (!full && low && !ch.some(c => c.kind === 'fuse')) { open++; openUp += up; }
-    for (const c of ch) if (c.kind === 'up' && (!run.wheel[c.slot] || run.wheel[c.slot].id !== c.id || run.wheel[c.slot].lvl >= MAX_RUNE_LVL)) throw new Error('bad upgrade offer'); }
-  if (!(open > 150) || openUp === open || openUp === 0) throw new Error(`with a slot empty an upgrade was offered ${openUp} times in ${open}: it should be chance, not a rule`);
-  console.log(`upgrade offered with a slot empty: ${openUp}/${open} level-ups (chance); with a full wheel: always`);
+attempt('upgrades are offered in proportion to how full the wheel is', () => {
+  // k of n slots filled: at least one upgrade k/n of the time, two (k-1)/(2n) of the time, never three
+  const N = 3000, rows = [];
+  for (let extra = 0; extra <= 3; extra++) for (let k = 1; k <= 3 + extra; k++) {
+    const run = new Run({ char: 'cantor' }); run.passives.slot = extra; run.recalc(); const n = run.size, ids = ['bolt', 'fireball', 'nova', 'chain', 'blades', 'thorns'];
+    for (let i = 0; i < run.wheel.length; i++) run.wheel[i] = i < k ? { id: ids[i], lvl: 1 + (i % 3) } : null; run.wheelChanged();
+    let one = 0, two = 0;
+    for (let t = 0; t < N; t++) { const ch = run.levelChoices(), up = ch.filter(c => c.kind === 'up');
+      if (up.length > 2) throw new Error('three upgrades offered'); if (up.length === 2 && up[0].slot === up[1].slot) throw new Error('the same upgrade twice');
+      for (const c of up) if (!run.wheel[c.slot] || run.wheel[c.slot].id !== c.id || run.wheel[c.slot].lvl !== c.lvl || c.lvl >= MAX_RUNE_LVL) throw new Error('bad upgrade offer');
+      if (k >= n && !up.length) throw new Error('full wheel, no upgrade among ' + ch.map(c => c.kind + ':' + c.id));
+      one += up.length > 0; two += up.length > 1; }
+    const p1 = k / n, p2 = (k - 1) / (2 * n); rows.push(`${k}/${n} ${Math.round(one / N * 100)}%,${Math.round(two / N * 1000) / 10}%`);
+    if (Math.abs(one / N - p1) > 0.04 || Math.abs(two / N - p2) > 0.04) throw new Error(`${k} of ${n} filled: an upgrade ${(one / N).toFixed(3)} of the time (want ${p1.toFixed(3)}), two ${(two / N).toFixed(3)} (want ${p2.toFixed(3)})`);
+  }
+  console.log('upgrade offered (at least one, two) by filled/slots: ' + rows.join('  '));
+  // only one rune below MAX: never two upgrades, whatever the wheel
+  { const run = new Run({ char: 'cantor' }); run.passives.slot = 1; run.recalc(); ['bolt', 'nova', 'thorns'].forEach((id, i) => run.wheel[i] = { id, lvl: i ? MAX_RUNE_LVL : 2 }); run.wheel[3] = null; run.wheelChanged();
+    for (let t = 0; t < 400; t++) { const up = run.levelChoices().filter(c => c.kind === 'up'); if (up.length > 1 || (up[0] && up[0].id !== 'bolt')) throw new Error('offered an upgrade to a MAX rune'); } }
+  // a full wheel always has a choice that costs no slot: an upgrade, or with everything at MAX a tome
+  for (let t = 0; t < 600; t++) { const run = new Run({ char: CHARS[t % CHARS.length].id }); run.passives.slot = t % 4; run.recalc(); const ids = Object.keys(RUNES).filter(id => !RUNES[id].fusion); run.unlocked = ids; const maxed = t % 3 === 0;
+    for (let i = 0; i < run.size; i++) run.wheel[i] = { id: ids[(Math.random() * ids.length) | 0], lvl: maxed ? MAX_RUNE_LVL : 1 + ((Math.random() * 5) | 0) }; run.wheelChanged();
+    const ch = run.levelChoices(), low = run.wheel.some((w, i) => i < run.size && w.lvl < MAX_RUNE_LVL);
+    if (low && !ch.some(c => c.kind === 'up')) throw new Error('full wheel with a rune below MAX, no upgrade');
+    if (!low && !ch.some(c => c.kind === 'passive')) throw new Error('full wheel at MAX: nothing but replacements among ' + ch.map(c => c.kind + ':' + c.id));
+    if (ch.length > run.s.choices || new Set(ch.map(c => c.kind + c.id + (c.slot ?? ''))).size !== ch.length) throw new Error('too many or duplicate choices'); }
 });
-// the route: any ordinary biome can open a run, four different ones then the finale
 attempt('routes vary', () => { const first = new Set(); for (let t = 0; t < 300; t++) { const run = new Run({ char: 'cantor' }), seen = [run.stage.biome.id]; first.add(seen[0]); for (let n = 1; n <= 5; n++) { const opt = run.nextStageOptions(); if (opt.length !== 2 || (n < 4 && opt[0].biome === opt[1].biome)) throw new Error('no choice of biome before stage ' + (n + 1)); run.startStage(n, opt[t & 1].id, opt[t & 1].biome.id); seen.push(run.stage.biome.id); } if (new Set(seen.slice(0, 4)).size !== 4 || seen[4] !== FINALE.id || seen.slice(0, 4).includes(FINALE.id)) throw new Error('route ' + seen); } if (first.size !== VENUES.length) throw new Error('only ' + first.size + ' opening biomes'); });
 // ---- bosses: every one shows its signature on stages 1, 2 and 4, turns to it at half health, and the attack is real
 for (const b of BIOMES) for (const n of b.final ? [4] : [0, 1, 3]) attempt(`boss ${b.id} stage ${n + 1}`, () => {

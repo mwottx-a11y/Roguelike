@@ -1371,7 +1371,7 @@ export class Run {
     for (let i = 0; i < this.size; i++) { const w = this.wheel[i]; if (w) owned.set(w.id + '#' + i, i); }
     const empty = this.size - this.runeCount();
     const spells = this.wheel.filter((w, i) => i < this.size && w && RUNES[w.id].type === 'spell').length;
-    for (let i = 0; i < this.size; i++) { const w = this.wheel[i]; if (w && w.lvl < MAX_RUNE_LVL) pool.push({ kind: 'up', id: w.id, slot: i, lvl: w.lvl, w: 2.6 }); }
+    const ups = []; for (let i = 0; i < this.size; i++) { const w = this.wheel[i]; if (w && w.lvl < MAX_RUNE_LVL) ups.push({ kind: 'up', id: w.id, slot: i, lvl: w.lvl }); }
     for (const id of this.unlocked) {
       const def = RUNES[id];
       if (def.fusion) continue;
@@ -1387,15 +1387,23 @@ export class Run {
     // one fusion at a time (every pair of spells fuses now, so more would crowd everything else out): a signature
     // fusion first, else the ready pairs take turns level by level
     const fr = this.fusionReady(), out = fr.length ? [fr.find(f => !RUNES[f.id].duet) || fr[this.level % fr.length]] : [];
-    // Once the wheel has no empty slot, an upgrade to something on it is always on the table (unless everything
-    // there is already MAX). While a slot is still empty upgrades only turn up by chance, like everything else:
-    // a guaranteed one every level made it too easy to max a small wheel.
-    { const fullWheel = this.runeCount() >= this.size, ups = fullWheel ? pool.filter(o => o.kind === 'up') : []; if (ups.length && out.length < s.choices) { const o = pick(ups); pool.splice(pool.indexOf(o), 1); out.push(o); } }
+    // Upgrades come with the wheel, not by luck of the pool. With k of the wheel's n slots filled, at least one
+    // upgrade is offered k/n of the time and two of them (k-1)/(2n) of the time: one rune of four, 25% and never
+    // two; two of four, 50% and 12.5%; three of four, 75% and 25%; a full wheel, always one. (Fewer when fewer
+    // runes are below MAX.) A small wheel cannot be maxed before it is filled; a full one always has somewhere to go.
+    { const k = this.runeCount(), n = this.size, r = Math.random(); let want = r < (k - 1) / (2 * n) ? 2 : r < k / n ? 1 : 0;
+      while (want-- > 0 && ups.length && out.length < s.choices) out.push(ups.splice((Math.random() * ups.length) | 0, 1)[0]);
+      // On a full wheel one choice never costs a slot: an upgrade, or with everything at MAX a tome. Nobody is
+      // left to choose between replacing a rune and skipping the level.
+      if (k >= n && !out.some(o => o.kind === 'up') && out.length < s.choices) {
+        const tomes = pool.filter(o => o.kind === 'passive'); let tot = 0; for (const o of tomes) tot += o.w;
+        if (tomes.length) { let q = Math.random() * tot, i = 0; for (; i < tomes.length - 1; i++) { q -= tomes[i].w; if (q <= 0) break; } out.push(tomes[i]); pool.splice(pool.indexOf(tomes[i]), 1); }
+      } }
     for (let k = out.length; k < s.choices && pool.length; k++) {
       let tot = 0; for (const o of pool) tot += o.w;
       let r = Math.random() * tot, idx = 0; for (; idx < pool.length - 1; idx++) { r -= pool[idx].w; if (r <= 0) break; }
       const o = pool.splice(idx, 1)[0]; out.push(o);
-      for (let q = pool.length - 1; q >= 0; q--) if (pool[q].kind === o.kind && pool[q].id === o.id && (o.kind !== 'up' || pool[q].slot === o.slot)) pool.splice(q, 1);
+      for (let q = pool.length - 1; q >= 0; q--) if (pool[q].kind === o.kind && pool[q].id === o.id) pool.splice(q, 1);
     }
     if (!out.length) out.push({ kind: 'gold', v: 40 }, { kind: 'heal', v: 40 });
     return out;

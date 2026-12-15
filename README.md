@@ -34,9 +34,11 @@ that shop, with the same offers and roads.
 
 1. Survive each stage's timer while the wheel auto-casts. Kills drop XP, gold, and fill the DROP meter
    (double tempo for a few seconds).
-2. Level up: draft a rune, upgrade one, or take a stat tome. Once every wheel slot is
-   filled, an upgrade to one of your runes is always among the choices (before that, upgrades turn up
-   by chance). Each rune card says which musician it is and what it would do to the band; HEAR plays
+2. Level up: draft a rune, upgrade one, or take a stat tome. Upgrades are offered
+   in proportion to how full the wheel is: with one of four slots filled, one choice is an upgrade 25%
+   of the time; with two, 50% (and two upgrades 12.5%); with three, 75% (two: 25%); on a full wheel
+   always, so a level never comes down to replacing a rune or skipping (with everything at MAX, a tome
+   is guaranteed instead). Each rune card says which musician it is and what it would do to the band; HEAR plays
    the song with that band before you choose. Tap two wheel slots to swap them.
 3. Elites drop relic chests. The stage ends with a boss locked in an arena with you. Every boss has one
    attack that is only its own, and turns to it at once when its health drops to half.
