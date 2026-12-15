@@ -18,7 +18,7 @@ export class RunScene extends Phaser.Scene {
     G.world.reset();
     // CONTINUE on the menu: the run picks up at the shop it was last saved at (see checkpoint)
     const sv = G.resume ? loadRun() : null, back = !!sv && Run.valid(sv.run); G.resume = false;
-    this.run = new Run({ char: back ? sv.run.char : save.char, volume: back ? sv.run.volume : save.volume, metaLevels: save.meta, unlocked: save.runes, fx: G.world.fx, audio: G.audio, skin: save.skin });
+    this.run = new Run({ char: back ? sv.run.char : save.char, volume: back ? sv.run.volume : save.volume, metaLevels: save.meta, unlocked: save.runes, fx: G.world.fx, audio: G.audio, skin: save.skin, beatBias: save.beatBias });
     this.shopData = null;
     if (back) { this.run.restore(sv.run); this.shopData = this.thawShop(sv.shop); } else clearRun();
     this.ov = null; this.ovKind = null; this.paused = false; this.joy = null; this.deadT = 0; this.banked = null; this.swapSel = -1; this.toastQ = []; this.toastT = 0; this.setlist = []; this.styleFlash = null; this._dk = null; this._dkT = 0; this._quit = false; this._sfxed = false; this.root = null; this.ovRoot = null;
@@ -36,7 +36,7 @@ export class RunScene extends Phaser.Scene {
   }
   // The run, as it stands at the shop, goes to storage: closing the game (or a phone dropping the tab) costs at
   // most the stage in progress. d = the shop's offers and roads, so coming back cannot reroll them.
-  checkpoint(d) { saveRun({ run: this.run.snapshot(), setlist: this.setlist, shop: { offers: d.offers, next: d.next.map(q => ({ mut: q.id, biome: q.biome.id })) } }); }
+  checkpoint(d) { save.beatBias = this.run.bias; persist(); saveRun({ run: this.run.snapshot(), setlist: this.setlist, shop: { offers: d.offers, next: d.next.map(q => ({ mut: q.id, biome: q.biome.id })) } }); }
   thawShop(sh) {
     try {
       const next = sh.next.map(q => ({ ...MUTATORS.find(mu => mu.id === q.mut), biome: BIOME_BY_ID[q.biome] }));
@@ -368,7 +368,7 @@ export class RunScene extends Phaser.Scene {
       st.bestStage = Math.max(st.bestStage, sm.cleared); st.bestLevel = Math.max(st.bestLevel, sm.level); st.bestCombo = Math.max(st.bestCombo, sm.maxCombo);
       let volUp = false; if (sm.won && run.volume >= save.maxVolume && save.maxVolume < 12) { save.maxVolume++; save.volume = save.maxVolume; volUp = true; }
       for (const id of run.fusedIds) if (!save.fusions.includes(id)) save.fusions.push(id);
-      const feats = checkFeats(sm); persist(); clearRun();
+      save.beatBias = run.bias; const feats = checkFeats(sm); persist(); clearRun();
       this.banked = { sm, feats, volUp };
     }
     const { sm, feats, volUp } = this.banked, won = sm.won;

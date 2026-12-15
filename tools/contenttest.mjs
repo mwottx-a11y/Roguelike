@@ -89,6 +89,16 @@ attempt('a dash on the beat is rewarded, one off it is not', () => {
   run.p.inv = 0; run.hurt(5); if (run.groove !== 0) throw new Error('a hit should halve groove');
   run.groove = 3; run.grooveT = 0.05; for (let i = 0; i < 20; i++) run.update(1 / 120); if (run.groove !== 2) throw new Error('groove should fade a level');
 });
+// ---- the beat grid finds a player who is consistently late (a device that hides its audio delay)
+attempt('the beat window follows a late player, and ignores a random one', () => {
+  const play = (late, n, rand) => { const run = new Run({ char: 'cantor' }); run.enemies.length = 0; let hits = 0, last = 0;
+    for (let k = 0; k < n; k++) { let s0 = run.step, g = 0, wait = rand ? Math.random() * 0.42 : late; while (g++ < 4000) { run.stage.spawnAcc = -1e9; run.p.hp = run.s.maxHp; run.update(1 / 240); if (run.step !== s0) break; } while (wait > 0) { run.stage.spawnAcc = -1e9; run.update(1 / 240); wait -= 1 / 240; }
+      run.p.dashN = 1; run.p.dashT = 0; run.p.dashCd = 0; const b0 = run.c.onBeat; run.input.dash = true; run.update(1 / 240); if (k >= n - 10) hits += run.c.onBeat - b0; for (let i = 0; i < 80; i++) run.update(1 / 240); }
+    return { hits, bias: run.bias }; };
+  const a = play(0.13, 40); if (a.hits < 9 || Math.abs(a.bias - 0.13) > 0.03) throw new Error('did not learn a 130 ms lag: ' + JSON.stringify(a));
+  const b = play(0.02, 12); if (b.hits < 10) throw new Error('an on-time player lost the beat: ' + JSON.stringify(b));
+  let worst = 0; for (let t = 0; t < 6; t++) worst = Math.max(worst, Math.abs(play(0, 60, true).bias)); if (worst > 0.06) throw new Error('random dashing dragged the grid ' + worst);
+});
 // ---- damage is credited to what dealt it
 attempt('damage shares add up', () => {
   const run = new Run({ char: 'cantor' }); run.passives.slot = 2; run.recalc(); run.startStage(2, 'swarm'); run.stage.t = 30; ['fireball', 'chain', 'amp', 'plague', 'hex'].forEach((id, i) => run.wheel[i] = { id, lvl: 4 }); run.wheelChanged();

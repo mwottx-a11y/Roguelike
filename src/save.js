@@ -19,6 +19,7 @@ const fresh = () => ({
   opts: { sfx: true, music: true, shake: true, bloom: true, haptics: true },
   seenTutorial: false,
   seenBeat: false,
+  beatBias: 0,       // how late this player's dashes land against the computed beat, in seconds (game.js pulse)
 });
 
 export let save = fresh();

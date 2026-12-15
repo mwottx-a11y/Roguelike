@@ -36,7 +36,8 @@ export const TUNE = {
 };
 
 export class Run {
-  constructor({ char, volume = 0, metaLevels = {}, unlocked, fx, audio, skin }) {
+  constructor({ char, volume = 0, metaLevels = {}, unlocked, fx, audio, skin, beatBias }) {
+    this.bias = clamp(+beatBias || 0, -0.06, 0.2);                       // seconds this player's dashes run late of the beat we compute (see pulse)
     this.skin = skin || 'wizard'; this.wardens = [];
     this.char = CHARS.find(c => c.id === char) || CHARS[0];
     this.volume = volume;
@@ -176,8 +177,10 @@ export class Run {
   // which is the beat a listener taps. A DROP doubles the wheel and every step counts.
   // since / until: seconds from the last pulse and to the next one, AS HEARD: a step sounds audio.lag() after the
   // wheel fires it (scheduling lead + the device's output delay), and players dash to what they hear.
+  // Devices under-report that delay (and wireless headphones add more), so the grid also carries this.bias: a slow
+  // average of how late this player's near-beat dashes land, learned dash by dash (the dash handler in update).
   pulse() {
-    const n = this.size, rate = this.stepRate() || 1, sl = this.stepLen() / rate, lag = this.audio.lag ? this.audio.lag() || 0 : 0;
+    const n = this.size, rate = this.stepRate() || 1, sl = this.stepLen() / rate, lag = (this.audio.lag ? this.audio.lag() || 0 : 0) + (this.bias || 0);
     const acc = n >= 6 && this.dropT <= 0 && this.beats > 1 ? this.slotAccents() : null, is = i => !acc || acc[i] > 0;
     let back = 0, i = (this.step + n - 1) % n, g = 0;
     while (!is(i) && g++ < n) { if (acc[i] >= 0) back++; i = (i + n - 1) % n; }
@@ -278,7 +281,7 @@ export class Run {
     p.moving = il > 0.1;
     if (p.moving) { const l = Math.hypot(ix, iz); p.dx = ix / l; p.dz = iz / l; if (Math.abs(ix) > 0.05) p.fx = ix > 0 ? 1 : -1; }
     if (p.dashN < s.dashes) { p.dashCd -= dt; if (p.dashCd <= 0) { p.dashN++; p.dashCd = this.dashMax(); } }
-    if (inp.dash) { inp.dash = false; if (p.dashN > 0 && p.dashT <= 0 && !s.noDash) { const bo = this.beatOff(); this.c.dashes++; if (p.dashN === s.dashes) p.dashCd = this.dashMax(); this.diveHit = s.dive ? new Set() : null; if (s.rubato) this.stepT = 0; p.dashN--; p.dashT = 0.2; p.inv = Math.max(p.inv, 0.38); this.audio.sfx('dash'); this.fx.burst(p.x, p.z, 0xffffff, 8, { up: 0.5 }); if (s.dashWave) this.aoe(p.x, p.z, 3 * s.area, 14, 'steel', { kb: 6, src: '_relic' }, 0xd8e4f0);
+    if (inp.dash) { inp.dash = false; if (p.dashN > 0 && p.dashT <= 0 && !s.noDash) { const bo = this.beatOff(); this.c.dashes++; if (Math.abs(bo.off) < Math.min(0.16, bo.len * 0.4) && this.dropT <= 0) this.bias = clamp(this.bias + 0.06 * bo.off, -0.06, 0.2); if (p.dashN === s.dashes) p.dashCd = this.dashMax(); this.diveHit = s.dive ? new Set() : null; if (s.rubato) this.stepT = 0; p.dashN--; p.dashT = 0.2; p.inv = Math.max(p.inv, 0.38); this.audio.sfx('dash'); this.fx.burst(p.x, p.z, 0xffffff, 8, { up: 0.5 }); if (s.dashWave) this.aoe(p.x, p.z, 3 * s.area, 14, 'steel', { kb: 6, src: '_relic' }, 0xd8e4f0);
       if (Math.abs(bo.off) <= bo.win) this.inPocket(); else if (Math.abs(bo.off) <= bo.win * 2.2) this.call = { text: bo.off < 0 ? 'EARLY' : 'LATE', color: 0x9a94b8, id: this.c.dashes }; } }
     if (inp.drop) { inp.drop = false; this.useDrop(); }
     const px0 = p.x, pz0 = p.z;
